@@ -3,7 +3,7 @@ func allTests() -> [TestCase] {
     []
     + coreTests()
     // + audioTests()
-    // + asrTests()
+    + asrTests()
     // + cleanupTests()
     // + systemTests()
 }

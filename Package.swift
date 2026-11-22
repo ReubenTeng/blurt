@@ -12,6 +12,8 @@ let package = Package(
     ],
     dependencies: [
         // Workstreams add their dependencies here (keep edits to your own lines to ease merging).
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.4"),
+        .package(url: "https://github.com/argmaxinc/WhisperKit.git", exact: "1.1.1"),
     ],
     targets: [
         // Shared contracts. Owned by the orchestrator: change only via the plan's change process.
@@ -20,7 +22,14 @@ let package = Package(
         // WS1 — mic capture, VAD, levels.
         .target(name: "BlurtAudio", dependencies: ["BlurtCore"]),
         // WS2 — speech-to-text engines + model downloads.
-        .target(name: "BlurtASR", dependencies: ["BlurtCore"]),
+        .target(
+            name: "BlurtASR",
+            dependencies: [
+                "BlurtCore",
+                .product(name: "FluidAudio", package: "FluidAudio"),
+                .product(name: "WhisperKit", package: "WhisperKit"),
+            ]
+        ),
         // WS3 — LLM cleanup / command mode.
         .target(name: "BlurtCleanup", dependencies: ["BlurtCore"]),
         // WS4 — hotkeys, accessibility context, text insertion.
