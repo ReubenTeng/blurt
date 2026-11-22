@@ -38,7 +38,7 @@ let package = Package(
         // WS4 — hotkeys, accessibility context, text insertion.
         .target(name: "BlurtSystem", dependencies: ["BlurtCore"]),
         // WS7 — meeting notes: system-audio + mic capture, live transcription, diarization, meeting detection.
-        .target(name: "BlurtMeetings", dependencies: ["BlurtCore", "BlurtAudio", "BlurtASR"]),
+        .target(name: "BlurtMeetings", dependencies: ["BlurtCore", "BlurtAudio", "BlurtASR", .product(name: "FluidAudio", package: "FluidAudio")]),
         // WS5 — menu bar app, HUD, settings, history, pipeline wiring.
         .executableTarget(
             name: "BlurtApp",

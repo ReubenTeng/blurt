@@ -6,6 +6,6 @@ func allTests() -> [TestCase] {
     + asrTests()
     + cleanupTests()
     + systemTests()
-    // + meetingTests()
+    + meetingTests()
     // + summaryTests()
 }
