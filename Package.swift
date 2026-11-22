@@ -1,0 +1,46 @@
+// swift-tools-version: 6.0
+// Blurt — local-first dictation for macOS. Builds with Command Line Tools only (`swift build`); no Xcode required.
+import PackageDescription
+
+let package = Package(
+    name: "Blurt",
+    platforms: [.macOS(.v15)],
+    products: [
+        .executable(name: "Blurt", targets: ["BlurtApp"]),
+        .executable(name: "blurt-eval", targets: ["blurt-eval"]),
+        .executable(name: "blurt-tests", targets: ["blurt-tests"]),
+    ],
+    dependencies: [
+        // Workstreams add their dependencies here (keep edits to your own lines to ease merging).
+    ],
+    targets: [
+        // Shared contracts. Owned by the orchestrator: change only via the plan's change process.
+        .target(name: "BlurtCore"),
+
+        // WS1 — mic capture, VAD, levels.
+        .target(name: "BlurtAudio", dependencies: ["BlurtCore"]),
+        // WS2 — speech-to-text engines + model downloads.
+        .target(name: "BlurtASR", dependencies: ["BlurtCore"]),
+        // WS3 — LLM cleanup / command mode.
+        .target(name: "BlurtCleanup", dependencies: ["BlurtCore"]),
+        // WS4 — hotkeys, accessibility context, text insertion.
+        .target(name: "BlurtSystem", dependencies: ["BlurtCore"]),
+        // WS5 — menu bar app, HUD, settings, history, pipeline wiring.
+        .executableTarget(
+            name: "BlurtApp",
+            dependencies: ["BlurtCore", "BlurtAudio", "BlurtASR", "BlurtCleanup", "BlurtSystem"]
+        ),
+        // WS6 — accuracy + latency benchmark CLI.
+        .executableTarget(
+            name: "blurt-eval",
+            dependencies: ["BlurtCore", "BlurtAudio", "BlurtASR", "BlurtCleanup"]
+        ),
+
+        // Test runner (CLT has no XCTest/swift-testing). Each workstream adds `<Module>Tests.swift` here
+        // and registers its cases in `TestRegistry.swift`. Run: `swift run blurt-tests [filter]`.
+        .executableTarget(
+            name: "blurt-tests",
+            dependencies: ["BlurtCore", "BlurtAudio", "BlurtASR", "BlurtCleanup", "BlurtSystem"]
+        ),
+    ]
+)
