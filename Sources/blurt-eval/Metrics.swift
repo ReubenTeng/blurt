@@ -12,19 +12,87 @@ func normalize(_ text: String) -> [String] {
                                 ("'ll", " will"), ("'m", " am"), ("'d", " would")] {
         value = value.replacingOccurrences(of: suffix + "\\b", with: expansion, options: .regularExpression)
     }
-    value = value.replacingOccurrences(of: "(?<=\\d),(?=\\d{3}\\b)", with: "", options: .regularExpression)
-    value = value.replacingOccurrences(of: "'", with: "")
-        .replacingOccurrences(of: "[^\\p{L}\\p{N}]+", with: " ", options: .regularExpression)
-    let numbers = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
-                   "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
-                   "seventeen", "eighteen", "nineteen", "twenty"]
+    value = value.replacingOccurrences(of: #"(?<=\d),(?=\d{3}\b)"#, with: "", options: .regularExpression)
+        .replacingOccurrences(of: #"\$([0-9]+)\.([0-9]{2})\b"#,
+                              with: "$1 dollars $2 cents", options: .regularExpression)
+        .replacingOccurrences(of: #"\$([0-9]+)"#, with: "$1 dollars", options: .regularExpression)
+        .replacingOccurrences(of: #"(?<=\d)\.(?=\d)"#, with: " point ", options: .regularExpression)
+        .replacingOccurrences(of: "'", with: "")
+        .replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression)
     let spellings = ["colour": "color", "favour": "favor", "centre": "center", "theatre": "theater",
-                     "organise": "organize", "recognise": "recognize", "travelling": "traveling"]
-    return value.split(separator: " ").map { token in
-        let word = String(token)
-        if let index = numbers.firstIndex(of: word) { return String(index) }
-        return spellings[word] ?? word
+                     "organise": "organize", "recognise": "recognize", "travelling": "traveling",
+                     "dollar": "dollars", "cent": "cents"]
+    let words = value.split(separator: " ").map { spellings[String($0)] ?? String($0) }
+    let numbers = normalizeNumbers(words).joined(separator: " ")
+        .replacingOccurrences(of: #"\b([0-9]{1,2}) oh ([0-9])\b"#, with: "$1 $2", options: .regularExpression)
+        .replacingOccurrences(of: #"(?<=\bdollars) and (?=[0-9]+ cents\b)"#,
+                              with: " ", options: .regularExpression)
+    return numbers.split(separator: " ").map(String.init)
+}
+
+private let smallNumbers = Dictionary(uniqueKeysWithValues: [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+    "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+    "seventeen", "eighteen", "nineteen"
+].enumerated().map { ($0.element, $0.offset) })
+
+private let tens = ["twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+                    "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90]
+
+private func normalizeNumbers(_ input: [String]) -> [String] {
+    let scales = ["thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000]
+    var result: [String] = []
+    var index = 0
+
+    func readGroup() -> Int? {
+        guard index < input.count else { return nil }
+        if let ten = tens[input[index]] {
+            index += 1
+            if index < input.count, let digit = smallNumbers[input[index]], (1...9).contains(digit) {
+                index += 1
+                return ten + digit
+            }
+            return ten
+        }
+        guard let small = smallNumbers[input[index]] else { return nil }
+        index += 1
+        return small
     }
+
+    func skipAnd() {
+        if index + 1 < input.count, input[index] == "and",
+           smallNumbers[input[index + 1]] != nil || tens[input[index + 1]] != nil {
+            index += 1
+        }
+    }
+
+    while index < input.count {
+        let word = input[index]
+        guard var group = readGroup() else {
+            result.append(Int(word).map(String.init) ?? word)
+            index += 1
+            continue
+        }
+        var total = 0
+        var previousScale = Int.max
+        while true {
+            if index < input.count, input[index] == "hundred" {
+                group *= 100
+                index += 1
+                skipAnd()
+                group += readGroup() ?? 0
+            }
+            guard index < input.count, let scale = scales[input[index]], scale < previousScale else { break }
+            total += group * scale
+            previousScale = scale
+            index += 1
+            skipAnd()
+            group = readGroup() ?? 0
+            if group == 0 { break }
+        }
+        result.append(String(total + group))
+    }
+    return result
 }
 
 struct Edits: Codable, Equatable {
@@ -83,6 +151,14 @@ func selftest() throws {
         ("normalization", normalize("I’m sure we CAN’T organise TWO cafés.") ==
             ["i", "am", "sure", "we", "can", "not", "organize", "2", "cafes"]),
         ("punctuation", normalize("Hello—world! 1,000") == ["hello", "world", "1000"]),
+        ("time", normalize("9:30 AM") == normalize("nine thirty AM")),
+        ("time with compound minutes", normalize("10:45") == normalize("ten forty-five")),
+        ("time with leading zero", normalize("7:05") == normalize("seven oh five")),
+        ("currency", normalize("$16") == normalize("sixteen dollars")),
+        ("currency with cents", normalize("$24.75") == normalize("twenty-four dollars and seventy-five cents")),
+        ("cardinal", normalize("2,147") == normalize("two thousand one hundred and forty-seven")),
+        ("decimal", normalize("3.5") == normalize("three point five")),
+        ("different numbers", normalize("$60") != normalize("$16")),
         ("substitution", align([1, 2], [1, 3]) == Edits(substitutions: 1)),
         ("insertion", align([1, 3], [1, 2, 3]) == Edits(insertions: 1)),
         ("deletion", align([1, 2, 3], [1, 3]) == Edits(deletions: 1)),

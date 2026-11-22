@@ -523,5 +523,225 @@
     "style": "formal",
     "mode": "command",
     "ruleBased": true
+  },
+  {
+    "id": "fidelity-sorry-wood",
+    "raw": "The shelf is birch. Sorry, walnut.",
+    "expected": "The shelf is walnut.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-sorry-color",
+    "raw": "Paint the trim beige. Sorry, ivory.",
+    "expected": "Paint the trim ivory.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-sorry-season",
+    "raw": "The river floods in winter. Sorry, in spring.",
+    "expected": "The river floods in spring.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-sorry-price",
+    "raw": "Admission costs $35. Sorry, $25.",
+    "expected": "Admission costs $25.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-no-ingredient",
+    "raw": "The soup needs basil, no, thyme.",
+    "expected": "The soup needs thyme.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-no-direction",
+    "raw": "Turn left at the arch, no, turn right at the arch.",
+    "expected": "Turn right at the arch.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-no-volume",
+    "raw": "The tank holds 80, no, 18 liters.",
+    "expected": "The tank holds 18 liters.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-no-length",
+    "raw": "The board is 14, no, 40 inches long.",
+    "expected": "The board is 40 inches long.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-actually-clause",
+    "raw": "I'll hang the mirror, actually I'll patch the wall before dinner.",
+    "expected": "I'll patch the wall before dinner.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-actually-material",
+    "raw": "Wrap it in foil, actually use parchment so it does not stick.",
+    "expected": "Use parchment so it does not stick.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-actually-literal",
+    "raw": "I actually liked the ending.",
+    "expected": "I actually liked the ending.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-actually-count",
+    "raw": "Reserve 8 seats, actually reserve 11 seats near the aisle.",
+    "expected": "Reserve 11 seats near the aisle.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-make-that-mass",
+    "raw": "The parcel weighs 4 kilos, make that 7 kilos.",
+    "expected": "The parcel weighs 7 kilos.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-make-that-time",
+    "raw": "The alarm is set for 6:45, make that 7:15.",
+    "expected": "The alarm is set for 7:15.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-make-that-count",
+    "raw": "Bring 20 blank tags, make that 30 blank tags.",
+    "expected": "Bring 30 blank tags.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-greeting-hey",
+    "raw": "Hey, um, can you hold the ladder while I climb?",
+    "expected": "Hey, can you hold the ladder while I climb?",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-greeting-hello",
+    "raw": "Hello, uh, I left your gloves by the sink.",
+    "expected": "Hello, I left your gloves by the sink.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-greeting-morning",
+    "raw": "Morning, uh, the tide is coming in fast.",
+    "expected": "Morning, the tide is coming in fast.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-preserve-verb",
+    "raw": "um the faint buzzing goes away when the lid shuts",
+    "expected": "The faint buzzing goes away when the lid shuts.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-preserve-idiom",
+    "raw": "i need to um get the hang of this old sewing machine",
+    "expected": "I need to get the hang of this old sewing machine.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-preserve-sorry",
+    "raw": "I'm sorry, I broke the zipper on your coat.",
+    "expected": "I'm sorry, I broke the zipper on your coat.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
+  },
+  {
+    "id": "fidelity-preserve-no",
+    "raw": "No, I think the blue glaze is dry.",
+    "expected": "No, I think the blue glaze is dry.",
+    "context": {
+      "category": "other"
+    },
+    "style": "formal",
+    "mode": "dictation"
   }
 ]

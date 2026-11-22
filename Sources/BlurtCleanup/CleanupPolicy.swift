@@ -9,7 +9,7 @@ public struct CleanupPolicy: Sendable {
 
     /// Spoken self-corrections and restarts. ASR engines like Parakeet emit punctuated text, so these must
     /// force the LLM even when the transcript already "looks" clean.
-    static let correctionPattern = #"(?i)\b(no wait|wait no|scratch that|actually|sorry|i mean|make that|or rather|rather|correction|never ?mind|let me rephrase|instead)\b|\bno,"#
+    static let correctionPattern = #"(?i)\b(?:no wait|wait no|scratch that|i mean|make that|or rather|never ?mind|let me rephrase)\b|[,.;!?—–]\s*(?:actually|sorry|rather|correction|instead|no(?=\s*,))\b"#
 
     static func hasCorrection(_ text: String) -> Bool {
         text.range(of: correctionPattern, options: .regularExpression) != nil
@@ -44,27 +44,37 @@ public struct CleanupPolicy: Sendable {
         if prepared.trimmed.hasSuffix("?") && !value.hasSuffix("?") { return fallback }
         let source = Self.words(prepared)
         let output = Self.words(value)
-        var counts: [String: Int] = [:]
-        for word in source { counts[word, default: 0] += 1 }
-        var shared = 0
-        for word in output where counts[word, default: 0] > 0 {
-            shared += 1
-            counts[word, default: 0] -= 1
-        }
-        let baseline = Self.words(fallback).count
-        // Corrections legitimately drop the retracted words, so only require that output words come from the source.
         let correcting = Self.hasCorrection(prepared)
-        guard !output.isEmpty, output.count <= source.count + max(2, source.count / 2),
-              shared * 4 >= output.count * 3,
-              correcting || (output.count * 2 >= baseline && shared * 3 >= baseline * 2) else { return fallback }
-        if value.range(of: #"(?i)^(?:sure[,!]|certainly[,!]|of course[,!]|as an ai\b)"#, options: .regularExpression) != nil,
-           prepared.range(of: #"(?i)^(?:sure|certainly|of course|as an ai)\b"#, options: .regularExpression) == nil {
-            return fallback
+        if correcting {
+            // Corrections can remove words, but the retained words must stay in order.
+            var remaining = source[...]
+            for word in output {
+                guard let index = remaining.firstIndex(of: word) else { return fallback }
+                remaining = remaining.suffix(from: remaining.index(after: index))
+            }
+            guard !output.isEmpty else { return fallback }
+        } else {
+            // Compare numbering to the spoken list markers before checking word preservation.
+            let listMarkers = #"(?im)^\s*[1-9][0-9]*\.\s+"#
+            let ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"]
+            var formatted = value
+            if let regex = try? NSRegularExpression(pattern: listMarkers) {
+                for match in regex.matches(in: value, range: NSRange(value.startIndex..., in: value)).reversed() {
+                    guard let range = Range(match.range, in: value),
+                          let number = Int(value[range].filter(\.isNumber)),
+                          ordinals.indices.contains(number - 1) else { continue }
+                    formatted.replaceSubrange(range, with: ordinals[number - 1] + " ")
+                }
+            }
+            guard Self.words(formatted) == source else { return fallback }
         }
         return RuleBasedCleaner().finish(value, request: request, addTerminalPeriod: !value.contains("\n"))
     }
 
     private static func words(_ text: String) -> [String] {
-        text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let canonical = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        // Keep punctuation inside numbers so a time or amount cannot lose its format.
+        let token = /[$]?[0-9]+(?:[.,:][0-9]+)*|[\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)*/
+        return canonical.matches(of: token).map { String($0.output) }
     }
 }
