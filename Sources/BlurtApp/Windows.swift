@@ -98,6 +98,7 @@ private struct ModelStatus: View {
 struct PreferencesView: View {
     @ObservedObject var store: SettingsStore
     @ObservedObject var controller: DictationController
+    @ObservedObject var meetings: MeetingController
     @State private var loginError: String?
 
     var body: some View {
@@ -192,6 +193,7 @@ struct PreferencesView: View {
                 }
                 Button("Add snippet") { store.preferences.snippets.append(Snippet(trigger: "", expansion: "")) }
             }.tabItem { Label("Snippets", systemImage: "text.badge.plus") }
+            MeetingPreferencesView(controller: meetings).tabItem { Label("Meetings", systemImage: "text.bubble") }
         }
         .formStyle(.grouped)
         .frame(width: 570, height: 440)

@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 
 @MainActor
-private final class HUDPanel: NSPanel {
+final class HUDPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }

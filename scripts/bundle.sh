@@ -41,6 +41,7 @@ cat > "$contents/Info.plist" <<'PLIST'
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>LSUIElement</key><true/>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
+    <key>NSAudioCaptureUsageDescription</key><string>Blurt records call audio on this Mac to transcribe your meetings. Audio never leaves your Mac.</string>
     <key>NSMicrophoneUsageDescription</key><string>Blurt uses the microphone to turn your speech into text on this Mac.</string>
 </dict>
 </plist>

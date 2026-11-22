@@ -7,6 +7,8 @@ import SwiftUI
 struct Blurt: App {
     @StateObject private var controller: DictationController
     @NSApplicationDelegateAdaptor(AppLauncher.self) private var launcher
+    @StateObject private var meetings: MeetingController
+    private let meetingsWindow: MeetingsWindow
     private let showWelcome: Bool
 
     init() {
@@ -15,17 +17,22 @@ struct Blurt: App {
             dispatchMain()
         }
         let settings = SettingsStore()
-        let controller = DictationController(
-            environment: .live(settings: settings.preferences.settings), settings: settings, history: HistoryStore()
-        )
+        let environment = AppEnvironment.live(settings: settings.preferences.settings)
+        let controller = DictationController(environment: environment, settings: settings, history: HistoryStore())
+        let meetings = MeetingController(environment: environment)
+        let meetingsWindow = MeetingsWindow(controller: meetings, settings: settings)
+        _meetings = StateObject(wrappedValue: meetings)
+        self.meetingsWindow = meetingsWindow
         _controller = StateObject(wrappedValue: controller)
         showWelcome = !settings.preferences.onboarded
         launcher.startupController = controller
+        launcher.meetings = meetings
+        launcher.meetingsWindow = meetingsWindow
     }
 
     var body: some Scene {
         MenuBarExtra {
-            MenuContent(controller: controller)
+            MenuContent(controller: controller, meetings: meetings, meetingsWindow: meetingsWindow)
         } label: {
             Image(systemName: controller.phase == .recording ? "mic.fill" : "waveform")
                 .accessibilityLabel("Blurt")
@@ -41,7 +48,7 @@ struct Blurt: App {
         }
         .defaultLaunchBehavior(.suppressed)
         Settings {
-            PreferencesView(store: controller.settings, controller: controller)
+            PreferencesView(store: controller.settings, controller: controller, meetings: meetings)
         }
     }
 
@@ -51,11 +58,20 @@ struct Blurt: App {
 final class AppLauncher: NSObject, NSApplicationDelegate {
     var startupController: DictationController?
     private var hud: DictationHUD?
+    var meetings: MeetingController?
+    var meetingsWindow: MeetingsWindow?
+    private var meetingPanels: MeetingPanels?
+
+    func applicationWillTerminate(_ notification: Notification) { meetings?.flush() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let controller = startupController else { return }
         hud = DictationHUD(controller: controller)
         controller.start()
+        if let meetings, let meetingsWindow {
+            meetingPanels = MeetingPanels(controller: meetings, window: meetingsWindow)
+            meetings.observeDetector()
+        }
         if !controller.settings.preferences.onboarded { NSApp.activate() }
         startupController = nil
     }
@@ -64,6 +80,8 @@ final class AppLauncher: NSObject, NSApplicationDelegate {
 @MainActor
 private struct MenuContent: View {
     @ObservedObject var controller: DictationController
+    @ObservedObject var meetings: MeetingController
+    let meetingsWindow: MeetingsWindow
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -78,6 +96,21 @@ private struct MenuContent: View {
         if !controller.lastTranscript.isEmpty {
             Button(String(controller.lastTranscript.prefix(70))) { controller.copy(controller.lastTranscript) }
                 .help("Copy last transcript")
+        }
+        Divider()
+        if meetings.capturing {
+            Button("Stop meeting (\(meetingTime(meetings.elapsed)))") { Task { await meetings.stop() } }
+        } else {
+            Button("Start meeting notes") { meetingsWindow.start() }
+                .disabled(meetings.busy || meetings.permissionSheet)
+        }
+        Button("Open Meetings…") { meetingsWindow.open() }
+        if !meetings.meetings.isEmpty {
+            Menu("Recent meetings") {
+                ForEach(meetings.meetings.prefix(5)) { meeting in
+                    Button(meeting.displayTitle) { meetingsWindow.open(meeting.id) }
+                }
+            }
         }
         Divider()
         Button("History…") { show("history") }

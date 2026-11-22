@@ -16,6 +16,14 @@ struct AppEnvironment {
     var inserter: any TextInserter
     var permissions: any PermissionChecker
     var configuredSettings: BlurtSettings?
+    // INTEGRATION: Replace the demo session with LiveMeetingSession. Keep capture separate from dictation.
+    var makeMeetingSession: @MainActor () -> any MeetingSession = { DemoMeetingSession() }
+    // INTEGRATION: Build LlamaMeetingSummarizer with the selected model ID.
+    var makeMeetingSummarizer: @MainActor (String) -> any MeetingSummarizer = { _ in MockMeetingSummarizer() }
+    // INTEGRATION: Replace the demo detector with AppMeetingDetector.
+    var meetingDetector: any MeetingDetector = DemoMeetingDetector()
+    // INTEGRATION: Request system-audio permission and report whether capture is available.
+    var requestSystemAudioPermission: @MainActor () async -> Bool = { true }
     var devices: [AudioInputDevice] = []
 
     static var mock: Self {

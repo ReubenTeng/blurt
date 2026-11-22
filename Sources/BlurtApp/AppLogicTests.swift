@@ -9,6 +9,7 @@ enum AppLogicTests {
     static func run() async -> Bool {
         do {
             try await exercise()
+            try await exerciseMeetings()
             print("Blurt self-test passed")
             return true
         } catch let error as Failure {
@@ -21,6 +22,62 @@ enum AppLogicTests {
 
     private static func expect(_ condition: Bool, _ message: String) throws {
         guard condition else { throw Failure(message: message) }
+    }
+
+    private static func exerciseMeetings() async throws {
+        let suite = "BlurtMeetingTests.\(UUID())"
+        guard let defaults = UserDefaults(suiteName: suite) else { throw Failure(message: "Open meeting defaults") }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let store = MeetingStore(root: folder)
+        let controller = MeetingController(environment: .mock, store: store, defaults: defaults)
+        let settings = SettingsStore(defaults: defaults).preferences.settings
+        var phases: [MeetingController.Phase] = []
+        let observer = controller.$phase.sink { phases.append($0) }
+        defer { observer.cancel() }
+        await controller.requestStart(settings: settings, vocabulary: [])
+        try expect(controller.permissionSheet && controller.phase == .idle, "Meeting permission sheet")
+        await controller.resolvePermission(request: true, settings: settings, vocabulary: [])
+        guard let id = controller.activeID else { throw Failure(message: "Start meeting") }
+        controller.rename(id, to: "Release")
+        controller.edit(id) { $0.userNotes = "## Choose a pilot date" }
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(6)
+        while clock.now < deadline && controller.selected?.transcript.segments.first?.isFinal != true {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let segments = controller.selected?.transcript.segments ?? []
+        try expect(segments.first?.isFinal == true && segments.filter { $0.speaker == "Me" }.count == 1,
+                   "Replace the partial segment with the final segment")
+        let autosaveDeadline = clock.now + .seconds(3)
+        var saved = try store.list()
+        while clock.now < autosaveDeadline && saved.first?.userNotes.isEmpty != false {
+            try await Task.sleep(for: .milliseconds(25))
+            saved = try store.list()
+        }
+        try expect(saved.first?.userNotes == "## Choose a pilot date", "Autosave meeting notes")
+        await controller.togglePause()
+        try expect(controller.phase == .paused && controller.levels.isEmpty, "Pause capture and clear levels")
+        await controller.togglePause()
+        await controller.stop()
+        try expect(phases == [.idle, .starting, .recording, .paused, .recording, .summarising, .done],
+                   "Meeting capture phases")
+        let loaded = try store.list()
+        try expect(loaded.first?.summary?.title == "Release" && loaded.first?.endedAt != nil, "Save final meeting summary")
+        for query in ["Release", "pilot date", "Thursday"] {
+            try expect(MeetingStore.search(query, in: loaded).map(\.id) == [id], "Search meeting title, notes, and transcript")
+        }
+        controller.edit(id) { $0.template = .standup; $0.speakerNames["Speaker 1"] = "Priya" }
+        await controller.regenerate(id)
+        let answer = try await controller.answer("When is the pilot?", id: id)
+        try expect(controller.selected?.template == .standup && controller.selected?.speakerNames["Speaker 1"] == "Priya"
+                   && answer?.contains("When is the pilot?") == true, "Regenerate meeting notes and ask a question")
+        controller.delete(id)
+        let remaining = try store.list()
+        try expect(remaining.isEmpty && controller.selection == nil, "Delete saved meeting")
     }
 
     private static func exercise() async throws {
