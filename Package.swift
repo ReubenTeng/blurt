@@ -22,7 +22,10 @@ let package = Package(
         // WS2 — speech-to-text engines + model downloads.
         .target(name: "BlurtASR", dependencies: ["BlurtCore"]),
         // WS3 — LLM cleanup / command mode.
-        .target(name: "BlurtCleanup", dependencies: ["BlurtCore"]),
+        .target(name: "BlurtCleanup", dependencies: ["BlurtCore", "llama"], resources: [.process("Resources")]),
+        .binaryTarget(name: "llama",
+                      url: "https://github.com/ggml-org/llama.cpp/releases/download/b12359/llama-b12359-xcframework.zip",
+                      checksum: "25eebedbbdef004c2da2bf4fd8daa77324d6db91bbff24d19d9da0942cbfd1b9"),
         // WS4 — hotkeys, accessibility context, text insertion.
         .target(name: "BlurtSystem", dependencies: ["BlurtCore"]),
         // WS5 — menu bar app, HUD, settings, history, pipeline wiring.

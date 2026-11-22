@@ -4,6 +4,6 @@ func allTests() -> [TestCase] {
     + coreTests()
     // + audioTests()
     // + asrTests()
-    // + cleanupTests()
+    + cleanupTests()
     // + systemTests()
 }
