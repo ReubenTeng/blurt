@@ -5,6 +5,7 @@ import BlurtASR
 import BlurtAudio
 import BlurtCleanup
 import BlurtCore
+import BlurtMeetings
 import BlurtSystem
 
 struct AppEnvironment {
@@ -16,13 +17,10 @@ struct AppEnvironment {
     var inserter: any TextInserter
     var permissions: any PermissionChecker
     var configuredSettings: BlurtSettings?
-    // INTEGRATION: Replace the demo session with LiveMeetingSession. Keep capture separate from dictation.
     var makeMeetingSession: @MainActor () -> any MeetingSession = { DemoMeetingSession() }
     // INTEGRATION: Build LlamaMeetingSummarizer with the selected model ID.
     var makeMeetingSummarizer: @MainActor (String) -> any MeetingSummarizer = { _ in MockMeetingSummarizer() }
-    // INTEGRATION: Replace the demo detector with AppMeetingDetector.
     var meetingDetector: any MeetingDetector = DemoMeetingDetector()
-    // INTEGRATION: Request system-audio permission and report whether capture is available.
     var requestSystemAudioPermission: @MainActor () async -> Bool = { true }
     var devices: [AudioInputDevice] = []
 
@@ -45,6 +43,13 @@ struct AppEnvironment {
              inserter: SmartTextInserter(),
              permissions: SystemPermissionChecker(),
              configuredSettings: settings,
+             // Separate Parakeet instance so meeting transcription never queues ahead of a dictation.
+             makeMeetingSession: { LiveMeetingSession() },
+             // INTEGRATION: Build LlamaMeetingSummarizer with the selected model ID (WS7b).
+             meetingDetector: AppMeetingDetector(),
+             requestSystemAudioPermission: {
+                 (try? await SystemAudioPermission.request()) == .captureStarted
+             },
              devices: AudioDevices.inputDevices())
     }
 
