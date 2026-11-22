@@ -1,7 +1,9 @@
 import AppKit
 import AVFoundation
 import ApplicationServices
+import BlurtAudio
 import BlurtCore
+import BlurtSystem
 
 struct AppEnvironment {
     var recorder: any AudioRecorder
@@ -24,8 +26,15 @@ struct AppEnvironment {
     }
 
     static func live(settings: BlurtSettings) -> Self {
-        // TODO: Build the production services from the selected models and input device.
-        .mock
+        // INTEGRATION: transcriber/cleaner switch to ModelCatalog/CleanerCatalog once WS2/WS3 merge.
+        Self(recorder: MicrophoneRecorder(deviceUID: settings.inputDeviceUID),
+             transcriber: MockTranscriber(fixed: "This is a sample dictation."),
+             cleaner: MockCleaner(),
+             hotkeys: EventTapHotkeyMonitor(),
+             context: AXContextProvider(),
+             inserter: SmartTextInserter(),
+             permissions: SystemPermissionChecker(),
+             devices: AudioDevices.inputDevices())
     }
 }
 
