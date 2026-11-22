@@ -127,7 +127,13 @@ private enum ModelDownload {
 
 // This object and all of its C state are confined to the LlamaCleaner actor.
 private final class LlamaEngine {
-    private static let backend: Void = llama_backend_init()
+    private static let backend: Void = {
+        if ProcessInfo.processInfo.environment["BLURT_LLAMA_LOG"] != "1" {
+            llama_log_set({ _, _, _ in }, nil)
+            ggml_log_set({ _, _, _ in }, nil)
+        }
+        llama_backend_init()
+    }()
     private let model: OpaquePointer
     private let context: OpaquePointer
     private let vocab: OpaquePointer
@@ -159,7 +165,7 @@ private final class LlamaEngine {
         // Prefill the fixed Qwen prefix during preparation.
         if id == CleanerCatalog.defaultID || id == CleanerCatalog.smallerID {
             let prefix = try tokens("<|im_start|>system\n" + CleanupPrompt.system + "<|im_end|>\n", special: true)
-            try decode(prefix)
+            try prefill(prefix[...])
             previous = prefix
         }
     }
@@ -219,6 +225,14 @@ private final class LlamaEngine {
         guard status == 0 else { throw BlurtError.other("llama.cpp decode status \(status)") }
     }
 
+    private func prefill(_ input: ArraySlice<llama_token>) throws {
+        let batchSize = Int(llama_n_batch(context))
+        for offset in stride(from: input.startIndex, to: input.endIndex, by: batchSize) {
+            try Task.checkCancellation()
+            try decode(Array(input[offset..<min(input.endIndex, offset + batchSize)]))
+        }
+    }
+
     func generate(user: String, transcript: String) throws -> (text: String, rate: Double) {
         let input = try tokens(prompt(user), special: true)
         let budget = try tokens(transcript, special: false).count * 3 / 2 + 32
@@ -233,10 +247,7 @@ private final class LlamaEngine {
                 prefix = 0
             }
             previous = input
-            for offset in stride(from: prefix, to: input.count, by: 512) {
-                try Task.checkCancellation()
-                try decode(Array(input[offset..<min(input.count, offset + 512)]))
-            }
+            try prefill(input[prefix...])
             let start = ProcessInfo.processInfo.systemUptime
             var output: [UInt8] = []
             for index in 0..<budget {
