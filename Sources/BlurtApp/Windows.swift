@@ -133,6 +133,7 @@ struct PreferencesView: View {
                 Toggle("Clean up dictated text", isOn: $store.preferences.settings.cleanupEnabled)
                 Picker("Cleanup model", selection: $store.preferences.settings.cleanupModelID) {
                     Text("Qwen3 4B").tag("qwen3-4b-instruct-q4km")
+                    Text("Qwen3 1.7B (faster)").tag("qwen3-1.7b-q4km")
                     Text("Apple Foundation Models").tag("apple-foundation")
                 }
                 ModelStatus(controller: controller)

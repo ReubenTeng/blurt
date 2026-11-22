@@ -1,3 +1,4 @@
+import BlurtCleanup
 import BlurtCore
 
 enum EngineRegistry {
@@ -9,7 +10,6 @@ enum EngineRegistry {
 
     static func makeCleaner(id: String) throws -> any TextCleaner {
         if id == "mock" || id == "mock-llm" { return MockCleaner() }
-        // INTEGRATION: Resolve other IDs with CleanerCatalog.makeCleaner(id:).
-        throw EvalError("Unknown cleaner '\(id)'. Available: mock")
+        return CleanerCatalog.makeCleaner(id: id)
     }
 }

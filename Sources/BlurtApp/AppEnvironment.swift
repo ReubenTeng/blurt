@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import ApplicationServices
 import BlurtAudio
+import BlurtCleanup
 import BlurtCore
 import BlurtSystem
 
@@ -29,7 +30,7 @@ struct AppEnvironment {
         // INTEGRATION: transcriber/cleaner switch to ModelCatalog/CleanerCatalog once WS2/WS3 merge.
         Self(recorder: MicrophoneRecorder(deviceUID: settings.inputDeviceUID),
              transcriber: MockTranscriber(fixed: "This is a sample dictation."),
-             cleaner: MockCleaner(),
+             cleaner: CleanerCatalog.makeCleaner(id: settings.cleanupEnabled ? settings.cleanupModelID : "rule-based"),
              hotkeys: EventTapHotkeyMonitor(),
              context: AXContextProvider(),
              inserter: SmartTextInserter(),

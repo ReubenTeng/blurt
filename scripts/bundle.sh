@@ -12,6 +12,13 @@ contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources" "$scratch/Blurt.iconset"
 cp "$build_dir/Blurt" "$contents/MacOS/Blurt"
 
+# Embed binary frameworks (llama.cpp) and point the executable at Contents/Frameworks.
+mkdir -p "$contents/Frameworks"
+for framework in "$build_dir"/*.framework; do
+    ditto "$framework" "$contents/Frameworks/$(basename "$framework")"
+done
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$contents/MacOS/Blurt" 2>/dev/null || true
+
 sips -s format png assets/blurt-icon.svg --out "$scratch/icon.png" >/dev/null
 for size in 16 32 128 256 512; do
     sips -z "$size" "$size" "$scratch/icon.png" --out "$scratch/Blurt.iconset/icon_${size}x${size}.png" >/dev/null
@@ -49,12 +56,14 @@ PLIST
 shopt -s nullglob
 for resource in "$build_dir"/*.bundle; do
     name=$(basename "$resource")
+    # Note: SwiftPM's Bundle.module looks beside the .app, which breaks signing; app code must not use Bundle.module.
     ditto "$resource" "$contents/Resources/$name"
-    # SwiftPM's generated accessor searches the main bundle URL.
-    ln -s "Contents/Resources/$name" "$app/$name"
 done
 
 identity=$(security find-identity -v -p codesigning | awk '/"Blurt Dev"$/ && !found { print $2; found=1 }')
+for framework in "$contents/Frameworks"/*.framework; do
+    codesign --force --sign "${identity:--}" "$framework"
+done
 codesign --force --sign "${identity:--}" --entitlements "$scratch/entitlements.plist" "$app"
 codesign --verify --strict "$app"
 if [[ -e dist/Blurt.app ]]; then mv dist/Blurt.app "$scratch/Previous.app"; fi
