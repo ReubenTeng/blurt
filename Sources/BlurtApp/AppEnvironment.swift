@@ -15,6 +15,7 @@ struct AppEnvironment {
     var context: any ContextProvider
     var inserter: any TextInserter
     var permissions: any PermissionChecker
+    var configuredSettings: BlurtSettings?
     var devices: [AudioInputDevice] = []
 
     static var mock: Self {
@@ -29,14 +30,34 @@ struct AppEnvironment {
 
     static func live(settings: BlurtSettings) -> Self {
         Self(recorder: MicrophoneRecorder(deviceUID: settings.inputDeviceUID),
-             transcriber: (try? ModelCatalog.makeTranscriber(id: settings.asrModelID))
-                 ?? (try! ModelCatalog.makeTranscriber(id: ModelCatalog.parakeet.id)),
-             cleaner: CleanerCatalog.makeCleaner(id: settings.cleanupEnabled ? settings.cleanupModelID : "rule-based"),
+             transcriber: transcriber(for: settings),
+             cleaner: CleanerCatalog.makeCleaner(id: cleanerID(for: settings)),
              hotkeys: EventTapHotkeyMonitor(),
              context: AXContextProvider(),
              inserter: SmartTextInserter(),
              permissions: SystemPermissionChecker(),
+             configuredSettings: settings,
              devices: AudioDevices.inputDevices())
+    }
+
+    static func transcriber(for settings: BlurtSettings) -> any Transcriber {
+        (try? ModelCatalog.makeTranscriber(id: settings.asrModelID)) ?? ParakeetTranscriber()
+    }
+
+    static func cleanerID(for settings: BlurtSettings) -> String {
+        settings.cleanupEnabled ? settings.cleanupModelID : "rule-based"
+    }
+
+    mutating func apply(_ settings: BlurtSettings) -> (modelsChanged: Bool, inputChanged: Bool) {
+        guard let previous = configuredSettings else { return (false, false) }
+        let asrChanged = settings.asrModelID != previous.asrModelID
+        let cleanupChanged = Self.cleanerID(for: settings) != Self.cleanerID(for: previous)
+        let inputChanged = settings.inputDeviceUID != previous.inputDeviceUID
+        if asrChanged { transcriber = Self.transcriber(for: settings) }
+        if cleanupChanged { cleaner = CleanerCatalog.makeCleaner(id: Self.cleanerID(for: settings)) }
+        if inputChanged { recorder = MicrophoneRecorder(deviceUID: settings.inputDeviceUID) }
+        configuredSettings = settings
+        return (asrChanged || cleanupChanged, inputChanged)
     }
 }
 
@@ -94,6 +115,10 @@ struct AppPermissions: PermissionChecker {
         case .accessibility: AXIsProcessTrusted()
         case .inputMonitoring: CGPreflightListenEventAccess()
         }
+    }
+
+    func detailedStatus(_ permission: Permission) -> PermissionStatus {
+        SystemPermissionChecker().detailedStatus(permission)
     }
 
     func request(_ permission: Permission) async {

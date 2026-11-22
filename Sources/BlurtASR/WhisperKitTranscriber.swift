@@ -62,10 +62,15 @@ public actor WhisperKitTranscriber: Transcriber {
         let previous = pending
         let task = Task {
             _ = await previous?.result
+            try Task.checkCancellation()
             return try await decode(audio, options: options)
         }
         pending = task
-        return try await task.value
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     private func decode(

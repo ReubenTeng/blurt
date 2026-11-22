@@ -66,14 +66,23 @@ public struct SmartTextInserter: TextInserter {
 
     @MainActor
     public func insert(_ text: String) async throws {
-        try checkSecureInput()
         guard let target = NSWorkspace.shared.frontmostApplication else {
             throw BlurtError.insertionFailed("No frontmost app.")
         }
-        let pid = target.processIdentifier
+        try await insert(text, pid: target.processIdentifier, bundleID: target.bundleIdentifier)
+    }
+
+    @MainActor
+    @discardableResult
+    public func insert(_ text: String, pid: pid_t, bundleID: String?) async throws -> ContinuousClock.Instant {
+        try checkSecureInput()
+        guard let target = NSWorkspace.shared.frontmostApplication,
+              target.processIdentifier == pid, target.bundleIdentifier == bundleID else {
+            throw BlurtError.insertionFailed("The frontmost app changed before insertion.")
+        }
         if let id = target.bundleIdentifier?.lowercased(), Self.nativeApps.contains(id),
-           try AXTextInserter().insertIfSupported(text, pid: pid) { return }
-        try await ClipboardInsertion.shared.insert(text, pid: pid)
+           try AXTextInserter().insertIfSupported(text, pid: pid) { return .now }
+        return try await ClipboardInsertion.shared.insert(text, pid: pid)
     }
 }
 
@@ -83,7 +92,8 @@ private final class ClipboardInsertion {
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    func insert(_ text: String, pid: pid_t) async throws {
+    @discardableResult
+    func insert(_ text: String, pid: pid_t) async throws -> ContinuousClock.Instant {
         if busy {
             await withCheckedContinuation { waiters.append($0) }
         } else {
@@ -140,12 +150,14 @@ private final class ClipboardInsertion {
         let temporaryChange = board.changeCount
         down.postToPid(pid)
         up.postToPid(pid)
+        let posted = ContinuousClock.now
 
         let delay = text.utf8.count > 4096 ? 250 : 150
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { continuation.resume() }
         }
         if board.changeCount == temporaryChange { try restore(original, to: board) }
+        return posted
     }
 
     private func restore(_ items: [NSPasteboardItem], to board: NSPasteboard) throws {

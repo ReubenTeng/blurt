@@ -42,4 +42,5 @@ public protocol StreamingTranscriptionSession: Sendable {
     func partialText() async -> String
     /// Final transcript of everything appended.
     func finish() async throws -> TranscriptionResult
+    func cancel() async
 }

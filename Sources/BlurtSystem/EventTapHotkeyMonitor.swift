@@ -123,9 +123,13 @@ private final class TapSession: @unchecked Sendable {
                 for output in gestures.handle(.controlDown, at: now) { continuation.yield(output) }
             }
         }
-        if input == .escape, outputs.contains(.cancel) {
-            escapeSuppressed = true
-            return true
+        if input == .escape {
+            if outputs.contains(.cancel) {
+                escapeSuppressed = true
+                return true
+            }
+            // The controller can still be transcribing or cleaning after key-up.
+            continuation.yield(.cancel)
         }
         return false
     }

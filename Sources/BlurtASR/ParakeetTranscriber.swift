@@ -111,16 +111,19 @@ public actor ParakeetTranscriber: Transcriber {
 private actor ParakeetSession: StreamingTranscriptionSession {
     private let manager: SlidingWindowAsrManager
     private var hasAudio = false
+    private var cancelled = false
     private var final: Task<TranscriptionResult, Error>?
 
     init(manager: SlidingWindowAsrManager) { self.manager = manager }
 
     deinit {
+        guard !cancelled, final == nil else { return }
         let manager = manager
         Task { await manager.cancel() }
     }
 
     func append(_ chunk: BlurtCore.AudioBuffer) async throws {
+        guard !cancelled else { throw CancellationError() }
         guard final == nil else { throw BlurtError.other("Speech session has ended.") }
         try validateSampleRate(chunk)
         guard !chunk.samples.isEmpty else { return }
@@ -139,18 +142,28 @@ private actor ParakeetSession: StreamingTranscriptionSession {
     }
 
     func partialText() async -> String {
+        guard !cancelled else { return "" }
         if let final { return (try? await final.value.text) ?? "" }
         let confirmed = await manager.confirmedTranscript
         let volatile = await manager.volatileTranscript
         return [confirmed, volatile].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
+    func cancel() async {
+        guard !cancelled else { return }
+        cancelled = true
+        final?.cancel()
+        await manager.cancel()
+    }
+
     func finish() async throws -> TranscriptionResult {
+        guard !cancelled else { throw CancellationError() }
         if let final { return try await final.value }
         guard hasAudio else { throw BlurtError.noAudio }
         let task = Task { [manager] in
             let start = ProcessInfo.processInfo.systemUptime
             let text = try await manager.finish()
+            try Task.checkCancellation()
             return TranscriptionResult(text: text, inferenceSeconds: ProcessInfo.processInfo.systemUptime - start)
         }
         final = task

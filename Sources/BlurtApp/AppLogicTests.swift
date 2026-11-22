@@ -50,8 +50,10 @@ enum AppLogicTests {
         env.cleaner = cleaner
         env.inserter = inserter
         var clipboard = ""
+        var target = DictationController.InsertionTarget(pid: 123, bundleID: "test.mail")
         let controller = DictationController(environment: env, settings: settings, history: history,
-                                             minimum: .milliseconds(20), maximum: .milliseconds(180)) {
+                                             minimum: .milliseconds(20), maximum: .milliseconds(180),
+                                             frontmost: { target }) {
             clipboard = $0
         }
         var phases: [DictationController.Phase] = []
@@ -76,6 +78,9 @@ enum AppLogicTests {
         let recordedOptions = await asr.options
         try expect(recordedOptions?.vocabulary == ["Blurt"], "Vocabulary bias")
         try expect(history.items.first?.finalText == "Cleaned", "History append")
+        let timing = controller.lastTiming
+        try expect(timing != nil && history.items.first?.timing == timing
+                   && (timing?.asrSeconds ?? -1) >= 0, "Record release-to-insertion timing")
 
         controller.handle(.pressed)
         controller.handle(.toggleHandsFree)
@@ -99,8 +104,12 @@ enum AppLogicTests {
         try expect(clipboard == "Cleaned" && controller.notice?.contains("clipboard") == true, "Insertion fallback")
 
         controller.handle(.pressed)
+        try await Task.sleep(for: .milliseconds(30))
+        let activeStream = await asr.latestStream
         controller.handle(.cancel)
         await controller.waitUntilIdle()
+        let streamCancelled = await activeStream?.wasCancelled
+        try expect(streamCancelled == true, "Cancel active streaming session")
         try expect(controller.phase == .idle && controller.notice == "Cancelled" && history.items.count == 3,
                    "Cancel while recording")
 
@@ -112,6 +121,17 @@ enum AppLogicTests {
         try expect(phases == [.recording, .transcribing, .inserting, .idle]
                    && controller.lastTranscript == "Streamed" && history.items.count == 3,
                    "Maximum duration and disabled cleanup/history")
+
+        let previousInsertions = await inserter.insertions
+        clipboard = ""
+        controller.handle(.pressed)
+        try await Task.sleep(for: .milliseconds(30))
+        target = .init(pid: 456, bundleID: "test.mail")
+        controller.handle(.released)
+        await controller.waitUntilIdle()
+        let insertions = await inserter.insertions
+        try expect(controller.notice == "Copied — switched apps" && clipboard == "Streamed"
+                   && insertions == previousInsertions, "Copy when the frontmost process changes")
 
         controller.practice()
         try await Task.sleep(for: .milliseconds(30))
@@ -153,6 +173,24 @@ enum AppLogicTests {
         try expect(controller.notice == "Cancelled" && controller.phase == .idle && history.items.count == 3,
                    "Cancel during cleanup")
 
+        var live = env
+        live.configuredSettings = settings.preferences.settings
+        let reconfigurable = DictationController(environment: live, settings: settings, history: history)
+        settings.preferences.settings.asrModelID = "whisper-large-v3-turbo"
+        await Task.yield()
+        reconfigurable.handle(.pressed)
+        try expect(reconfigurable.environment.transcriber.descriptor.id == "whisper-large-v3-turbo",
+                   "Apply idle ASR change")
+        settings.preferences.settings.asrModelID = "parakeet-tdt-0.6b-v3"
+        settings.preferences.settings.cleanupEnabled = false
+        try expect(reconfigurable.environment.transcriber.descriptor.id == "whisper-large-v3-turbo",
+                   "Keep ASR during dictation")
+        reconfigurable.handle(.cancel)
+        await reconfigurable.waitUntilIdle()
+        try expect(reconfigurable.environment.transcriber.descriptor.id == "parakeet-tdt-0.6b-v3"
+                   && reconfigurable.environment.cleaner.descriptor.id == "rule-based",
+                   "Apply pending model changes after dictation")
+
         var denied = env
         denied.recorder = DeniedRecorder()
         let blocked = DictationController(environment: denied, settings: settings, history: history)
@@ -178,8 +216,10 @@ private struct TestContext: ContextProvider {
 
 private actor TestInserter: TextInserter {
     private var failing = false
+    private(set) var insertions = 0
     func failNext() { failing = true }
     func insert(_ text: String) throws {
+        insertions += 1
         if failing {
             failing = false
             throw BlurtError.insertionFailed("Test failure")
@@ -206,6 +246,7 @@ private actor TestASR: Transcriber {
     var options: TranscriptionOptions?
     var isReady = true
     private var streaming = false
+    private(set) var latestStream: TestStream?
     private var paused = false
     func setReady(_ ready: Bool) { isReady = ready }
     func enableStreaming() { streaming = true }
@@ -218,12 +259,20 @@ private actor TestASR: Transcriber {
         return .init(text: "Raw")
     }
     func makeStreamingSession(options: TranscriptionOptions) -> (any StreamingTranscriptionSession)? {
-        streaming ? TestStream() : nil
+        guard streaming else { return nil }
+        let session = TestStream()
+        latestStream = session
+        return session
     }
 }
 
 private actor TestStream: StreamingTranscriptionSession {
     private var hasChunk = false
+    private(set) var wasCancelled = false
+    func cancel() {
+        wasCancelled = true
+        hasChunk = false
+    }
     func append(_ chunk: AudioBuffer) async throws { hasChunk = !chunk.samples.isEmpty }
     func partialText() async -> String { hasChunk ? "Strea" : "" }
     func finish() async throws -> TranscriptionResult { .init(text: hasChunk ? "Streamed" : "") }

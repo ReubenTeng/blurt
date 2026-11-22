@@ -25,6 +25,18 @@ public struct Snippet: Sendable, Codable, Hashable, Identifiable {
     }
 }
 
+public struct DictationTiming: Sendable, Codable, Hashable {
+    public var asrSeconds: Double
+    public var cleanupSeconds: Double
+    public var insertionSeconds: Double
+
+    public init(asrSeconds: Double, cleanupSeconds: Double, insertionSeconds: Double) {
+        self.asrSeconds = asrSeconds
+        self.cleanupSeconds = cleanupSeconds
+        self.insertionSeconds = insertionSeconds
+    }
+}
+
 public struct HistoryItem: Sendable, Codable, Hashable, Identifiable {
     public var id: UUID
     public var date: Date
@@ -35,8 +47,10 @@ public struct HistoryItem: Sendable, Codable, Hashable, Identifiable {
     public var asrSeconds: Double
     public var cleanupSeconds: Double
     public var totalLatencySeconds: Double
+    public var timing: DictationTiming?
     public init(id: UUID = UUID(), date: Date = Date(), appName: String?, rawTranscript: String, finalText: String,
-                audioSeconds: Double, asrSeconds: Double, cleanupSeconds: Double, totalLatencySeconds: Double) {
+                audioSeconds: Double, asrSeconds: Double, cleanupSeconds: Double, totalLatencySeconds: Double,
+                timing: DictationTiming? = nil) {
         self.id = id
         self.date = date
         self.appName = appName
@@ -46,6 +60,7 @@ public struct HistoryItem: Sendable, Codable, Hashable, Identifiable {
         self.asrSeconds = asrSeconds
         self.cleanupSeconds = cleanupSeconds
         self.totalLatencySeconds = totalLatencySeconds
+        self.timing = timing
     }
 }
 

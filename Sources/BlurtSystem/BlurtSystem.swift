@@ -14,6 +14,13 @@ public struct SystemPermissionChecker: PermissionChecker {
         }
     }
 
+    public func detailedStatus(_ permission: Permission) -> PermissionStatus {
+        if permission == .microphone, AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            return .notDetermined
+        }
+        return status(permission) ? .granted : .denied
+    }
+
     public func request(_ permission: Permission) async {
         await MainActor.run {
             switch permission {

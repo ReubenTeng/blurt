@@ -14,7 +14,7 @@ public enum HotkeyEvent: Sendable, Equatable {
     case cancel
 }
 
-public enum HotkeyBinding: Sendable, Codable, Equatable {
+public enum HotkeyBinding: Sendable, Codable, Hashable {
     case fn
     case rightOption
     case rightCommand
@@ -44,8 +44,19 @@ public enum Permission: String, Sendable, CaseIterable {
     case microphone, accessibility, inputMonitoring
 }
 
+public enum PermissionStatus: Sendable, Equatable {
+    case notDetermined, denied, granted
+}
+
 public protocol PermissionChecker: Sendable {
+    func detailedStatus(_ permission: Permission) -> PermissionStatus
     func status(_ permission: Permission) -> Bool
     func request(_ permission: Permission) async
     func openSystemSettings(for permission: Permission)
+}
+
+public extension PermissionChecker {
+    func detailedStatus(_ permission: Permission) -> PermissionStatus {
+        status(permission) ? .granted : .denied
+    }
 }

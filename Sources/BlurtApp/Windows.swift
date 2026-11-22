@@ -26,19 +26,26 @@ struct Onboarding: View {
                 Text("Permissions").font(.largeTitle.bold())
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     ForEach(Permission.allCases, id: \.self) { permission in
-                        let granted = controller.environment.permissions.status(permission)
+                        let status = controller.environment.permissions.detailedStatus(permission)
+                        let granted = status == .granted
                         HStack {
                             Image(systemName: granted ? "checkmark.circle.fill" : "circle")
                                 .foregroundStyle(granted ? .green : .secondary)
                             Text(permission.title)
                             Spacer()
-                            Button("Allow…") { Task { await controller.environment.permissions.request(permission) } }
-                                .disabled(granted)
+                            if granted {
+                                Text("Allowed")
+                            } else if status == .notDetermined {
+                                Button("Allow…") { Task { await controller.environment.permissions.request(permission) } }
+                            } else {
+                                Button("Open System Settings…") {
+                                    controller.environment.permissions.openSystemSettings(for: permission)
+                                }
+                            }
                         }
                     }
                 }
-                Text("In System Settings → Keyboard, set “Press 🌐 key to” to “Do Nothing.”")
-                    .foregroundStyle(.secondary)
+                FnWarning(controller: controller)
             case 2:
                 Text("Prepare the models").font(.largeTitle.bold())
                 ModelStatus(controller: controller)
@@ -57,14 +64,14 @@ struct Onboarding: View {
                 Button(page == 3 ? "Done" : "Continue") {
                     if page == 3 {
                         store.preferences.onboarded = true
-                        controller.listen()
+                        controller.start()
                         dismiss()
                     } else { page += 1 }
                 }.buttonStyle(.borderedProminent)
             }
         }
         .padding(30)
-        .frame(width: 520, height: 355)
+        .frame(width: 520, height: 405)
         .onChange(of: controller.practiceText) { _, value in practice = value }
         .onExitCommand { controller.handle(.cancel) }
     }
@@ -108,7 +115,7 @@ struct PreferencesView: View {
                     Text("Right Option").tag(1)
                     Text("Right Command").tag(2)
                     if case .custom = store.preferences.settings.hotkey { Text("Custom").tag(3) }
-                }.onChange(of: store.preferences.settings.hotkey) { controller.listen() }
+                }
                 Picker("Microphone", selection: $store.preferences.settings.inputDeviceUID) {
                     Text("System default").tag(nil as String?)
                     ForEach(controller.environment.devices) { Text($0.name).tag(Optional($0.id)) }
@@ -209,7 +216,12 @@ struct PreferencesView: View {
 @MainActor
 struct HistoryView: View {
     @ObservedObject var history: HistoryStore
-    let copy: (String) -> Void
+    @ObservedObject private var controller: DictationController
+
+    init(controller: DictationController) {
+        self.controller = controller
+        history = controller.history
+    }
     @State private var search = ""
     @State private var raw = false
     @State private var confirmClear = false
@@ -223,6 +235,12 @@ struct HistoryView: View {
             }.padding([.horizontal, .top])
             Text("p50 \(history.percentile(0.5) * 1000, specifier: "%.0f") ms · p95 \(history.percentile(0.95) * 1000, specifier: "%.0f") ms · \(history.wordsPerMinuteSaved, specifier: "%.0f") extra words/min vs typing at 40")
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary).padding(.horizontal)
+            if let timing = controller.lastTiming ?? history.items.first?.timing {
+                DisclosureGroup("Last dictation timing") {
+                    Text("Release to ASR \(timing.asrSeconds * 1000, specifier: "%.0f") ms · Cleanup \(timing.cleanupSeconds * 1000, specifier: "%.0f") ms · Delivery \(timing.insertionSeconds * 1000, specifier: "%.0f") ms")
+                        .font(.caption.monospacedDigit())
+                }.padding(.horizontal)
+            }
             if let error = history.error { Text(error).padding(.horizontal) }
             List(history.items.filter { item in
                 search.isEmpty || item.rawTranscript.localizedStandardContains(search)
@@ -235,10 +253,14 @@ struct HistoryView: View {
                         Text(item.appName ?? "Dictation")
                         Text(item.date, format: .dateTime.month().day().hour().minute())
                         Spacer()
-                        Button("Copy") { copy(text) }
+                        Button("Copy") { controller.copy(text) }
                         Button("Delete", role: .destructive) { history.delete(item.id) }
                     }.font(.caption).foregroundStyle(.secondary).buttonStyle(.borderless)
                     Text(text).textSelection(.enabled)
+                    if let timing = item.timing {
+                        Text("Release to ASR \(timing.asrSeconds * 1000, specifier: "%.0f") ms · Cleanup \(timing.cleanupSeconds * 1000, specifier: "%.0f") ms · Delivery \(timing.insertionSeconds * 1000, specifier: "%.0f") ms")
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
                 }.padding(.vertical, 4)
             }
             .overlay {
@@ -272,5 +294,23 @@ private extension WritingStyle {
         case .casual: "I can send the new draft this afternoon"
         case .veryCasual: "can send the draft this afternoon"
         }
+    }
+}
+
+@MainActor
+struct FnWarning: View {
+    @ObservedObject var controller: DictationController
+    @Environment(\.controlActiveState) private var activeState
+
+    var body: some View {
+        Group {
+            if controller.showFnWarning {
+                Text("Set the Globe key action to Do Nothing to use Fn for dictation.")
+                Button("Open Keyboard Settings…") { controller.openKeyboardSettings() }
+                Button("Dismiss Fn Warning") { controller.dismissFnWarning() }
+            }
+        }
+        .onAppear { controller.refreshFnWarning() }
+        .onChange(of: activeState) { controller.refreshFnWarning() }
     }
 }

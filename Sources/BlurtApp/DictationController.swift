@@ -1,5 +1,8 @@
 import AppKit
 import BlurtCore
+import BlurtSystem
+import Combine
+import OSLog
 
 @MainActor
 final class DictationController: ObservableObject {
@@ -15,7 +18,14 @@ final class DictationController: ObservableObject {
     @Published private(set) var modelProgress: Double?
     @Published private(set) var modelsReady = false
 
-    let environment: AppEnvironment
+    struct InsertionTarget: Equatable {
+        let pid: pid_t
+        let bundleID: String?
+    }
+
+    @Published private(set) var lastTiming: DictationTiming?
+    @Published private(set) var showFnWarning = false
+    private(set) var environment: AppEnvironment
     let settings: SettingsStore
     let history: HistoryStore
     private let minimum: Duration
@@ -28,10 +38,21 @@ final class DictationController: ObservableObject {
     private var limit: Task<Void, Never>?
     private var monitor: Task<Void, Never>?
     private var stopSignal: AsyncStream<Bool>.Continuation?
+    private var settingsObserver: AnyCancellable?
+    private var binding: HotkeyBinding?
+    private var streaming: (any StreamingTranscriptionSession)?
+    private var cancellation: Task<Void, Never>?
+    private let frontmost: () -> InsertionTarget?
+    private let logger = Logger(subsystem: "com.blurt.app", category: "Dictation")
     private let clipboard: (String) -> Void
 
     init(environment: AppEnvironment, settings: SettingsStore, history: HistoryStore,
          minimum: Duration = .milliseconds(250), maximum: Duration = .seconds(600),
+         frontmost: @escaping () -> InsertionTarget? = {
+             NSWorkspace.shared.frontmostApplication.map {
+                 InsertionTarget(pid: $0.processIdentifier, bundleID: $0.bundleIdentifier)
+             }
+         },
          clipboard: @escaping (String) -> Void = { text in
              NSPasteboard.general.clearContents()
              NSPasteboard.general.setString(text, forType: .string)
@@ -42,13 +63,69 @@ final class DictationController: ObservableObject {
         self.minimum = minimum
         self.maximum = maximum
         self.clipboard = clipboard
+        self.frontmost = frontmost
+        settingsObserver = settings.$preferences.sink { [weak self] _ in
+            Task { @MainActor in self?.applySettings() }
+        }
+    }
+
+    func start() {
+        listen()
+        refreshFnWarning()
+        guard settings.preferences.onboarded else { return }
+        prewarmRecorder()
+        warmModels()
+    }
+
+    private func applySettings() {
+        guard phase == .idle else { return }
+        let current = settings.preferences.settings
+        if let binding, current.hotkey != binding { listen() }
+        refreshFnWarning()
+        guard modelProgress == nil else { return }
+        let changes = environment.apply(current)
+        if changes.inputChanged, settings.preferences.onboarded { prewarmRecorder() }
+        if changes.modelsChanged {
+            modelsReady = false
+            if settings.preferences.onboarded { warmModels() }
+        }
+    }
+
+    private func warmModels() {
+        Task { await prepareModels() }
+    }
+
+    private func prewarmRecorder() {
+        guard environment.permissions.status(.microphone) else { return }
+        let recorder = environment.recorder
+        Task { try? await recorder.prewarm() }
+    }
+
+    func refreshFnWarning() {
+        let visible = environment.configuredSettings != nil
+            && settings.preferences.settings.hotkey == .fn
+            && settings.preferences.fnWarningDismissed != true && !FnKeySettings.isDoNothing
+        if showFnWarning != visible { showFnWarning = visible }
+    }
+
+    func dismissFnWarning() {
+        settings.preferences.fnWarningDismissed = true
+        refreshFnWarning()
+    }
+
+    func openKeyboardSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     func listen() {
+        let hotkey = settings.preferences.settings.hotkey
+        binding = hotkey
         monitor?.cancel()
         environment.hotkeys.stop()
         do {
-            let events = try environment.hotkeys.start(binding: settings.preferences.settings.hotkey)
+            let events = try environment.hotkeys.start(binding: hotkey)
             monitor = Task { [weak self] in
                 for await event in events {
                     guard !Task.isCancelled else { break }
@@ -60,9 +137,13 @@ final class DictationController: ObservableObject {
 
     func prepareModels() async {
         guard modelProgress == nil, phase == .idle else { return }
+        applySettings()
         modelProgress = 0
         notice = nil
-        defer { modelProgress = nil }
+        defer {
+            modelProgress = nil
+            applySettings()
+        }
         do {
             let (updates, progress) = AsyncStream<Double>.makeStream()
             let observer = Task {
@@ -101,6 +182,9 @@ final class DictationController: ObservableObject {
             notice = "Cancelled"
             stopSignal?.finish()
             worker?.cancel()
+            if cancellation == nil, let streaming {
+                cancellation = Task { await streaming.cancel() }
+            }
         }
     }
 
@@ -116,7 +200,13 @@ final class DictationController: ObservableObject {
     func waitUntilIdle() async { await worker?.value }
 
     private func begin(_ trigger: Trigger) {
-        guard phase == .idle, modelProgress == nil else { return }
+        guard phase == .idle else { return }
+        applySettings()
+        guard modelProgress == nil else {
+            notice = "Models are loading."
+            return
+        }
+        let target = frontmost()
         let (signal, continuation) = AsyncStream<Bool>.makeStream()
         stopSignal = continuation
         self.trigger = trigger
@@ -127,7 +217,7 @@ final class DictationController: ObservableObject {
         released = nil
         phase = .recording
         let preferences = settings.preferences
-        worker = Task { await run(signal, preferences: preferences) }
+        worker = Task { await run(signal, preferences: preferences, target: target) }
         limit = Task {
             do {
                 try await Task.sleep(for: maximum)
@@ -144,15 +234,23 @@ final class DictationController: ObservableObject {
         stopSignal?.finish()
     }
 
-    private func run(_ signal: AsyncStream<Bool>, preferences: SettingsStore.Preferences) async {
-        defer {
-            limit?.cancel()
-            stopSignal?.finish()
-            stopSignal = nil
-            trigger = nil
-            phase = .idle
-            worker = nil
-        }
+    private func run(_ signal: AsyncStream<Bool>, preferences: SettingsStore.Preferences,
+                     target: InsertionTarget?) async {
+        await dictate(signal, preferences: preferences, target: target)
+        await cancellation?.value
+        cancellation = nil
+        streaming = nil
+        limit?.cancel()
+        stopSignal?.finish()
+        stopSignal = nil
+        trigger = nil
+        phase = .idle
+        worker = nil
+        applySettings()
+    }
+
+    private func dictate(_ signal: AsyncStream<Bool>, preferences: SettingsStore.Preferences,
+                         target: InsertionTarget?) async {
         var recording = false
         do {
             let options = TranscriptionOptions(language: preferences.settings.language,
@@ -167,6 +265,8 @@ final class DictationController: ObservableObject {
             try Task.checkCancellation()
             sound("Tink", enabled: preferences.settings.playSounds)
             let streaming = try await environment.transcriber.makeStreamingSession(options: options)
+            self.streaming = streaming
+            try Task.checkCancellation()
             let reader = Task {
                 do {
                     for await event in events {
@@ -176,7 +276,11 @@ final class DictationController: ObservableObject {
                             levels = Array((levels + [min(1, max(0, value))]).suffix(24))
                         case .chunk(let chunk):
                             try await streaming?.append(chunk)
-                            if let streaming { partial = await streaming.partialText() }
+                            if let streaming {
+                                let text = await streaming.partialText()
+                                try Task.checkCancellation()
+                                partial = text
+                            }
                         case .speech: break
                         }
                     }
@@ -191,6 +295,9 @@ final class DictationController: ObservableObject {
             var iterator = signal.makeAsyncIterator()
             guard await iterator.next() == true else {
                 await environment.recorder.cancel()
+                reader.cancel()
+                if cancellation == nil { await streaming?.cancel() }
+                _ = await reader.value
                 return
             }
             try Task.checkCancellation()
@@ -205,9 +312,12 @@ final class DictationController: ObservableObject {
             if let streaming, streamSucceeded {
                 transcription = try await streaming.finish()
             } else {
+                await streaming?.cancel()
+                try Task.checkCancellation()
                 transcription = try await environment.transcriber.transcribe(audio, options: options)
             }
             try Task.checkCancellation()
+            let asrDone = clock.now
             let raw = transcription.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !raw.isEmpty else { throw BlurtError.noAudio }
 
@@ -230,30 +340,53 @@ final class DictationController: ObservableObject {
             }
             try Task.checkCancellation()
 
+            let cleanupDone = clock.now
             phase = .inserting
             if trigger == .practice {
                 practiceText = result.text
                 return
             }
+            let completed: ContinuousClock.Instant
+            var disposition = "inserted"
             do {
-                try await environment.inserter.insert(result.text)
+                guard target == frontmost() else { throw BlurtError.insertionFailed("The frontmost app changed.") }
+                if let inserter = environment.inserter as? SmartTextInserter {
+                    guard let target else { throw BlurtError.insertionFailed("No frontmost app.") }
+                    completed = try await inserter.insert(result.text, pid: target.pid, bundleID: target.bundleID)
+                } else {
+                    try await environment.inserter.insert(result.text)
+                    completed = clock.now
+                }
             } catch {
                 copy(result.text)
-                notice = "Could not insert text. Copied to the clipboard."
+                completed = clock.now
+                disposition = "copied"
+                notice = target != frontmost() ? "Copied — switched apps" : "Could not insert text. Copied to the clipboard."
             }
+            let release = released ?? asrDone
+            let timing = DictationTiming(asrSeconds: seconds(asrDone - release),
+                                         cleanupSeconds: seconds(cleanupDone - asrDone),
+                                         insertionSeconds: seconds(completed - cleanupDone))
+            logger.info("Dictation \(disposition, privacy: .public). Release to ASR \(timing.asrSeconds) s, cleanup \(timing.cleanupSeconds) s, delivery \(timing.insertionSeconds) s")
+            lastTiming = timing
             lastTranscript = result.text
             if settings.preferences.settings.saveHistory {
-                let latency = (clock.now - (released ?? clock.now)).components
                 history.add(HistoryItem(appName: context.appName, rawTranscript: transcription.text,
                                         finalText: result.text, audioSeconds: audio.duration,
                                         asrSeconds: transcription.inferenceSeconds, cleanupSeconds: result.inferenceSeconds,
-                                        totalLatencySeconds: Double(latency.seconds) + Double(latency.attoseconds) / 1e18))
+                                        totalLatencySeconds: seconds(completed - release), timing: timing))
                 if let error = history.error, notice == nil { notice = error }
             }
         } catch {
             if recording { await environment.recorder.cancel() }
+            if cancellation == nil { await streaming?.cancel() }
             if !Task.isCancelled { notice = message(for: error) }
         }
+    }
+
+    private func seconds(_ duration: Duration) -> Double {
+        let parts = duration.components
+        return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
     }
 
     private func sound(_ name: String, enabled: Bool) {
@@ -264,7 +397,7 @@ final class DictationController: ObservableObject {
         guard let error = error as? BlurtError else { return error.localizedDescription }
         switch error {
         case .permissionDenied(let permission): return "Allow \(permission.title) in System Settings."
-        case .modelNotReady(let model): return "\(model) is not ready. Prepare it in Settings."
+        case .modelNotReady(let model): return "\(model) is not ready. Open the Blurt menu to download models."
         case .modelDownloadFailed(let detail): return "Model download failed. \(detail)"
         case .noAudio: return "No speech detected."
         case .insertionFailed(let detail), .other(let detail): return detail

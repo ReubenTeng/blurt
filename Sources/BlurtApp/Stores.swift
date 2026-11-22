@@ -9,6 +9,7 @@ final class SettingsStore: ObservableObject {
         var dictionary: [DictionaryEntry] = []
         var snippets: [Snippet] = []
         var onboarded = false
+        var fnWarningDismissed: Bool?
     }
 
     private let defaults: UserDefaults

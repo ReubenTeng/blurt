@@ -37,7 +37,7 @@ struct Blurt: App {
         .defaultPosition(.center)
         .defaultLaunchBehavior(showWelcome ? .presented : .suppressed)
         Window("Blurt History", id: "history") {
-            HistoryView(history: controller.history, copy: controller.copy)
+            HistoryView(controller: controller)
         }
         .defaultLaunchBehavior(.suppressed)
         Settings {
@@ -55,7 +55,7 @@ final class AppLauncher: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let controller = startupController else { return }
         hud = DictationHUD(controller: controller)
-        controller.listen()
+        controller.start()
         if !controller.settings.preferences.onboarded { NSApp.activate() }
         startupController = nil
     }
@@ -68,6 +68,13 @@ private struct MenuContent: View {
 
     var body: some View {
         Text(controller.phase.rawValue.capitalized)
+        if let progress = controller.modelProgress {
+            Text("Preparing models \(progress, format: .percent.precision(.fractionLength(0)))")
+        } else if !controller.modelsReady {
+            Button("Download or load models") { Task { await controller.prepareModels() } }
+                .disabled(controller.phase != .idle)
+        }
+        FnWarning(controller: controller)
         if !controller.lastTranscript.isEmpty {
             Button(String(controller.lastTranscript.prefix(70))) { controller.copy(controller.lastTranscript) }
                 .help("Copy last transcript")
