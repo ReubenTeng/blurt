@@ -7,6 +7,14 @@ public struct CleanupPolicy: Sendable {
         self.skipSimpleUtterances = skipSimpleUtterances
     }
 
+    /// Spoken self-corrections and restarts. ASR engines like Parakeet emit punctuated text, so these must
+    /// force the LLM even when the transcript already "looks" clean.
+    static let correctionPattern = #"(?i)\b(no wait|wait no|scratch that|actually|sorry|i mean|make that|or rather|rather|correction|never ?mind|let me rephrase|instead)\b|\bno,"#
+
+    static func hasCorrection(_ text: String) -> Bool {
+        text.range(of: correctionPattern, options: .regularExpression) != nil
+    }
+
     func shouldSkip(_ request: CleanupRequest, prepared: String) -> Bool {
         if request.mode == .command { return (request.context.selectedText ?? "").trimmed.isEmpty || prepared.isEmpty }
         if prepared.trimmed.isEmpty || prepared.first?.isNewline == true || prepared.last?.isNewline == true
@@ -14,7 +22,8 @@ public struct CleanupPolicy: Sendable {
         if prepared.contains("\n") && request.rawTranscript.range(of: #"(?i)\bnew (?:line|paragraph)\b"#, options: .regularExpression) != nil { return true }
         guard skipSimpleUtterances else { return false }
         let raw = request.rawTranscript.trimmed
-        if raw.range(of: #"(?i)\b(no wait|scratch that|first|second|dear)\b"#, options: .regularExpression) != nil
+        if Self.hasCorrection(raw)
+            || raw.range(of: #"(?i)\b(first|second|dear|bullet|number one)\b"#, options: .regularExpression) != nil
             || request.context.category == .email { return false }
         return Self.words(prepared).count <= 5 || (raw == prepared && raw.count <= 160
             && raw.first?.isUppercase == true && raw.last.map { ".!?".contains($0) } == true)
@@ -43,9 +52,11 @@ public struct CleanupPolicy: Sendable {
             counts[word, default: 0] -= 1
         }
         let baseline = Self.words(fallback).count
+        // Corrections legitimately drop the retracted words, so only require that output words come from the source.
+        let correcting = Self.hasCorrection(prepared)
         guard !output.isEmpty, output.count <= source.count + max(2, source.count / 2),
-              output.count * 2 >= baseline, shared * 4 >= output.count * 3,
-              shared * 3 >= baseline * 2 else { return fallback }
+              shared * 4 >= output.count * 3,
+              correcting || (output.count * 2 >= baseline && shared * 3 >= baseline * 2) else { return fallback }
         if value.range(of: #"(?i)^(?:sure[,!]|certainly[,!]|of course[,!]|as an ai\b)"#, options: .regularExpression) != nil,
            prepared.range(of: #"(?i)^(?:sure|certainly|of course|as an ai)\b"#, options: .regularExpression) == nil {
             return fallback

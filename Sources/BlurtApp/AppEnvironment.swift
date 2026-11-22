@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import ApplicationServices
+import BlurtASR
 import BlurtAudio
 import BlurtCleanup
 import BlurtCore
@@ -27,9 +28,9 @@ struct AppEnvironment {
     }
 
     static func live(settings: BlurtSettings) -> Self {
-        // INTEGRATION: transcriber/cleaner switch to ModelCatalog/CleanerCatalog once WS2/WS3 merge.
         Self(recorder: MicrophoneRecorder(deviceUID: settings.inputDeviceUID),
-             transcriber: MockTranscriber(fixed: "This is a sample dictation."),
+             transcriber: (try? ModelCatalog.makeTranscriber(id: settings.asrModelID))
+                 ?? (try! ModelCatalog.makeTranscriber(id: ModelCatalog.parakeet.id)),
              cleaner: CleanerCatalog.makeCleaner(id: settings.cleanupEnabled ? settings.cleanupModelID : "rule-based"),
              hotkeys: EventTapHotkeyMonitor(),
              context: AXContextProvider(),
