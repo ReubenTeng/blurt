@@ -1,0 +1,47 @@
+{
+  "id": "coaching",
+  "template": "oneOnOne",
+  "minutes": 25,
+  "notes": "- customer handoff\n- expense receipt",
+  "facts": [
+    "Tuesday afternoons",
+    "handoff checklist"
+  ],
+  "forbidden": [
+    "promotion approved"
+  ],
+  "rows": [
+    {
+      "second": 0,
+      "speaker": "Tess",
+      "text": "How has the customer handoff felt so far? I got feedback that the context was clear but the next steps were scattered."
+    },
+    {
+      "second": 226,
+      "speaker": "Jun",
+      "text": "It takes me a while to find a free slot with the account team. Tuesday afternoons are the only overlap."
+    },
+    {
+      "second": 520,
+      "speaker": "Tess",
+      "text": "The handoff checklist can be as short as who owns the account, where the ticket is, and when they next call the customer."
+    },
+    {
+      "second": 890,
+      "speaker": "Jun",
+      "text": "I will draft a handoff checklist by Monday."
+    },
+    {
+      "second": 1300,
+      "speaker": "Tess",
+      "text": "Could the account team test the checklist during a live handoff? We still need to check their availability."
+    }
+  ],
+  "actions": [
+    {
+      "owner": "Jun",
+      "phrase": "draft a handoff checklist"
+    }
+  ],
+  "multiChunk": false
+}

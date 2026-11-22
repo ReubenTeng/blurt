@@ -19,6 +19,7 @@ struct CLI {
     blurt-eval asr --engine <id> [--subset libri-clean|libri-other|dictation] [--limit N] [--dataset <dir>]
     blurt-eval cleanup --cleaner <id> --golden <path>
     blurt-eval e2e --engine <id> --cleaner <id> [--subset dictation] [--limit N] [--dataset <dir>]
+    blurt-eval summary --summarizer <id> [--fixture <id>]
     blurt-eval compare
     blurt-eval selftest
     """
@@ -41,6 +42,7 @@ struct CLI {
         switch command {
         case "fetch": allowed = ["--dataset"]
         case "asr": allowed = ["--engine", "--subset", "--limit", "--dataset"]
+        case "summary": allowed = ["--summarizer", "--fixture"]
         case "cleanup": allowed = ["--cleaner", "--golden"]
         case "e2e": allowed = ["--engine", "--cleaner", "--subset", "--limit", "--dataset"]
         case "compare", "selftest": allowed = []
@@ -65,6 +67,9 @@ struct CLI {
         var report = Report(command: command)
         let body: String
         switch command {
+        case "summary":
+            try await evaluateSummaries(id: require("--summarizer"), fixtureID: options["--fixture"])
+            return
         case "selftest":
             try selftest()
             return

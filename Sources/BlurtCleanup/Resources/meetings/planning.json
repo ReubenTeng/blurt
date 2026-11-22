@@ -1,0 +1,54 @@
+{
+  "id": "planning",
+  "template": "general",
+  "minutes": 30,
+  "notes": "- pilot regions\n- book room C",
+  "facts": [
+    "Oslo",
+    "Helsinki",
+    "eight tickets"
+  ],
+  "forbidden": [
+    "London pilot",
+    "budget approved"
+  ],
+  "rows": [
+    {
+      "second": 0,
+      "speaker": "Ana",
+      "text": "Today we need to pick pilot regions and agree what will stop the rollout."
+    },
+    {
+      "second": 295,
+      "speaker": "Ben",
+      "text": "London has too many open support tickets to use for the pilot. Oslo and Helsinki have enough coverage for both shifts."
+    },
+    {
+      "second": 676,
+      "speaker": "Ana",
+      "text": "We decided to pilot in Oslo and Helsinki."
+    },
+    {
+      "second": 1040,
+      "speaker": "Ben",
+      "text": "We decided to pause the pilot if there are more than eight tickets in one day."
+    },
+    {
+      "second": 1360,
+      "speaker": "Ben",
+      "text": "I will publish the pilot schedule by Friday."
+    },
+    {
+      "second": 1740,
+      "speaker": "Ana",
+      "text": "We still need an answer on weekend escalation. The finance team has not reviewed the budget."
+    }
+  ],
+  "actions": [
+    {
+      "owner": "Ben",
+      "phrase": "publish the pilot schedule"
+    }
+  ],
+  "multiChunk": false
+}
