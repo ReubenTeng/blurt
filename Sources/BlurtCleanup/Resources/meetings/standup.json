@@ -1,0 +1,47 @@
+{
+  "id": "standup",
+  "template": "standup",
+  "minutes": 10,
+  "notes": "- export blocker\n- check badge photo",
+  "facts": [
+    "expired staging token",
+    "CSV preview"
+  ],
+  "forbidden": [
+    "production outage"
+  ],
+  "rows": [
+    {
+      "second": 0,
+      "speaker": "Evan",
+      "text": "The CSV preview is working in the browser. I checked both the header row and the empty state."
+    },
+    {
+      "second": 82,
+      "speaker": "Mina",
+      "text": "The actual export is blocked by an expired staging token. The production copy was never involved."
+    },
+    {
+      "second": 257,
+      "speaker": "Mina",
+      "text": "I will rotate the staging token by noon."
+    },
+    {
+      "second": 420,
+      "speaker": "Omar",
+      "text": "I tested sorting the preview with an empty first column. The preview kept the original row order for ties."
+    },
+    {
+      "second": 562,
+      "speaker": "Evan",
+      "text": "Do we need a row limit for the preview? Leave that open until we see the sample file sizes."
+    }
+  ],
+  "actions": [
+    {
+      "owner": "Mina",
+      "phrase": "rotate the staging token"
+    }
+  ],
+  "multiChunk": false
+}

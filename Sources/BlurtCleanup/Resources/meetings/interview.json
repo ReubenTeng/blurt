@@ -1,0 +1,57 @@
+{
+  "id": "interview",
+  "template": "interview",
+  "minutes": 45,
+  "notes": "- dispatch example\n- ask about bike parking",
+  "facts": [
+    "five minutes",
+    "dispatch"
+  ],
+  "forbidden": [
+    "hire approved"
+  ],
+  "rows": [
+    {
+      "second": 0,
+      "speaker": "Mara",
+      "text": "Tell us about a case where you had to coordinate a complicated delivery."
+    },
+    {
+      "second": 390,
+      "speaker": "Sol",
+      "text": "Our dispatch team used to use a radio and a paper board. Changes could take half an hour to reach the drivers."
+    },
+    {
+      "second": 830,
+      "speaker": "Sol",
+      "text": "I ran a small trial in one depot. The new schedule reached drivers in five minutes."
+    },
+    {
+      "second": 1120,
+      "speaker": "Mara",
+      "text": "How did you measure that?"
+    },
+    {
+      "second": 1495,
+      "speaker": "Sol",
+      "text": "We used the time when the dispatcher confirmed a change and the time when the driver opened it."
+    },
+    {
+      "second": 2210,
+      "speaker": "Mara",
+      "text": "I will send the interview rubric to the panel tomorrow."
+    },
+    {
+      "second": 2580,
+      "speaker": "Sol",
+      "text": "I would like to hear how a new person gets assigned a mentor."
+    }
+  ],
+  "actions": [
+    {
+      "owner": "Mara",
+      "phrase": "send the interview rubric"
+    }
+  ],
+  "multiChunk": false
+}

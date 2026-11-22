@@ -1,0 +1,53 @@
+{
+  "id": "sales",
+  "template": "salesCall",
+  "minutes": 35,
+  "notes": "- audit retention\n- bring dongle",
+  "facts": [
+    "90 days",
+    "sandbox"
+  ],
+  "forbidden": [
+    "contract signed",
+    "signed contract"
+  ],
+  "rows": [
+    {
+      "second": 0,
+      "speaker": "Nora",
+      "text": "We have three retail stores. Our operations team wants to trial this in one sandbox before we involve a store."
+    },
+    {
+      "second": 315,
+      "speaker": "Ravi",
+      "text": "Is the audit retention requirement the same for administrators and warehouse staff?"
+    },
+    {
+      "second": 615,
+      "speaker": "Nora",
+      "text": "Audit retention is 90 days for everyone. We also need a CSV export to pass our review."
+    },
+    {
+      "second": 1000,
+      "speaker": "Ravi",
+      "text": "The standard sandbox can generate sample audit events. Pricing would depend on actual activity."
+    },
+    {
+      "second": 1450,
+      "speaker": "Ravi",
+      "text": "I will send the sandbox invite on Thursday."
+    },
+    {
+      "second": 1930,
+      "speaker": "Nora",
+      "text": "Legal still needs to review the terms. We have made no purchasing commitment."
+    }
+  ],
+  "actions": [
+    {
+      "owner": "Ravi",
+      "phrase": "send the sandbox invite"
+    }
+  ],
+  "multiChunk": false
+}

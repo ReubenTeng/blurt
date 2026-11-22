@@ -74,7 +74,7 @@ public actor LlamaCleaner: TextCleaner {
     }
 }
 
-private enum ModelDownload {
+enum ModelDownload {
     static func fetch(_ source: URL, id: String, size: Int64, checksum: String,
                       progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let folder = BlurtPaths.model(id)
@@ -125,8 +125,8 @@ private enum ModelDownload {
     }
 }
 
-// This object and all of its C state are confined to the LlamaCleaner actor.
-private final class LlamaEngine {
+// Each engine and its C state belong to one actor.
+final class LlamaEngine {
     private static let backend: Void = {
         if ProcessInfo.processInfo.environment["BLURT_LLAMA_LOG"] != "1" {
             llama_log_set({ _, _, _ in }, nil)
@@ -141,13 +141,18 @@ private final class LlamaEngine {
     private let id: String
     private var previous: [llama_token] = []
 
-    init(file: URL, id: String) throws {
+    init(file: URL, id: String, meeting: Bool = false) throws {
         _ = Self.backend
         var parameters = llama_model_default_params()
         parameters.n_gpu_layers = Int32.max
         guard let model = llama_model_load_from_file(file.path, parameters) else { throw BlurtError.modelNotReady(id) }
         var settings = llama_context_default_params()
-        settings.n_ctx = 4096
+        settings.n_ctx = meeting ? 32768 : 4096
+        if meeting {
+            settings.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED
+            settings.type_k = GGML_TYPE_Q8_0
+            settings.type_v = GGML_TYPE_Q8_0
+        }
         settings.n_batch = 512
         settings.no_perf = false
         guard let context = llama_init_from_model(model, settings) else {
@@ -236,6 +241,29 @@ private final class LlamaEngine {
     func generate(user: String, transcript: String) throws -> (text: String, rate: Double) {
         let input = try tokens(prompt(user), special: true)
         let budget = try tokens(transcript, special: false).count * 3 / 2 + 32
+        return try generate(input: input, budget: budget)
+    }
+
+    enum Limit: Error { case output }
+
+    func meetingTokens(_ text: String) throws -> Int {
+        try tokens(text, special: true).count
+    }
+
+    var contextSize: Int { Int(llama_n_ctx(context)) }
+
+    func generateMeeting(_ prompt: String, budget: Int, grammar: String) throws -> (text: String, rate: Double) {
+        guard let format = llama_sampler_init_grammar(vocab, grammar, "root") else {
+            throw BlurtError.other("Could not initialize meeting output grammar.")
+        }
+        let chain = llama_sampler_chain_init(llama_sampler_chain_default_params())!
+        defer { llama_sampler_free(chain) }
+        llama_sampler_chain_add(chain, format)
+        llama_sampler_chain_add(chain, llama_sampler_init_greedy())
+        return try generate(input: tokens(prompt, special: true), budget: budget, formatSampler: chain)
+    }
+
+    private func generate(input: [llama_token], budget: Int, formatSampler: UnsafeMutablePointer<llama_sampler>? = nil) throws -> (text: String, rate: Double) {
         guard !input.isEmpty, input.count + budget <= llama_n_ctx(context) else {
             throw BlurtError.other("Cleanup input exceeds the model context.")
         }
@@ -252,7 +280,7 @@ private final class LlamaEngine {
             var output: [UInt8] = []
             for index in 0..<budget {
                 try Task.checkCancellation()
-                let token = llama_sampler_sample(sampler, context, -1)
+                let token = llama_sampler_sample(formatSampler ?? sampler, context, -1)
                 if llama_vocab_is_eog(vocab, token) {
                     return (String(decoding: output, as: UTF8.self),
                             Double(index) / max(0.000001, ProcessInfo.processInfo.systemUptime - start))
@@ -268,7 +296,7 @@ private final class LlamaEngine {
                 try decode([token])
                 previous.append(token)
             }
-            throw BlurtError.other("Cleanup reached the output token limit.")
+            throw Limit.output
         } catch {
             llama_memory_clear(llama_get_memory(context), true)
             previous = []
