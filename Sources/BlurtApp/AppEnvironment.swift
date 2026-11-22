@@ -18,7 +18,6 @@ struct AppEnvironment {
     var permissions: any PermissionChecker
     var configuredSettings: BlurtSettings?
     var makeMeetingSession: @MainActor () -> any MeetingSession = { DemoMeetingSession() }
-    // INTEGRATION: Build LlamaMeetingSummarizer with the selected model ID.
     var makeMeetingSummarizer: @MainActor (String) -> any MeetingSummarizer = { _ in MockMeetingSummarizer() }
     var meetingDetector: any MeetingDetector = DemoMeetingDetector()
     var requestSystemAudioPermission: @MainActor () async -> Bool = { true }
@@ -45,7 +44,7 @@ struct AppEnvironment {
              configuredSettings: settings,
              // Separate Parakeet instance so meeting transcription never queues ahead of a dictation.
              makeMeetingSession: { LiveMeetingSession() },
-             // INTEGRATION: Build LlamaMeetingSummarizer with the selected model ID (WS7b).
+             makeMeetingSummarizer: { SummarizerPool.shared.summarizer(id: $0) },
              meetingDetector: AppMeetingDetector(),
              requestSystemAudioPermission: {
                  (try? await SystemAudioPermission.request()) == .captureStarted
