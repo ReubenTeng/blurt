@@ -37,10 +37,12 @@ let package = Package(
                       checksum: "25eebedbbdef004c2da2bf4fd8daa77324d6db91bbff24d19d9da0942cbfd1b9"),
         // WS4 — hotkeys, accessibility context, text insertion.
         .target(name: "BlurtSystem", dependencies: ["BlurtCore"]),
+        // WS7 — meeting notes: system-audio + mic capture, live transcription, diarization, meeting detection.
+        .target(name: "BlurtMeetings", dependencies: ["BlurtCore", "BlurtAudio", "BlurtASR"]),
         // WS5 — menu bar app, HUD, settings, history, pipeline wiring.
         .executableTarget(
             name: "BlurtApp",
-            dependencies: ["BlurtCore", "BlurtAudio", "BlurtASR", "BlurtCleanup", "BlurtSystem"]
+            dependencies: ["BlurtCore", "BlurtAudio", "BlurtASR", "BlurtCleanup", "BlurtSystem", "BlurtMeetings"]
         ),
         // WS6 — accuracy + latency benchmark CLI.
         .executableTarget(
@@ -52,7 +54,7 @@ let package = Package(
         // and registers its cases in `TestRegistry.swift`. Run: `swift run blurt-tests [filter]`.
         .executableTarget(
             name: "blurt-tests",
-            dependencies: ["BlurtCore", "BlurtAudio", "BlurtASR", "BlurtCleanup", "BlurtSystem"]
+            dependencies: ["BlurtCore", "BlurtAudio", "BlurtASR", "BlurtCleanup", "BlurtSystem", "BlurtMeetings"]
         ),
     ]
 )

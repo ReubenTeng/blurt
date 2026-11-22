@@ -87,3 +87,19 @@ Every workstream: stays inside its own `Sources/<Target>/` folder (plus its own 
 - **LLM latency** — 4B model output tokens dominate. Mitigations: skip LLM for short clean utterances, prefix-cache the system prompt, cap max tokens at ~1.5× input, try 1.7B/Foundation Models if eval shows parity.
 - **LLM obeying dictated text** ("write me an email…" gets answered) — strict prompt framing + output guard + golden cases covering it.
 - Swift 6 strict concurrency with C APIs (event tap callbacks, llama.cpp) — isolate in small `@unchecked Sendable` wrappers with locks.
+
+## 7. Meeting notes (WS7) — added 2026-11-22
+
+Granola-style, fully local. Start a meeting (manually or when Blurt notices a Zoom/Meet/Teams/Slack-huddle call),
+see a live transcript with speakers, type rough notes alongside, and on stop get **enhanced notes**: your notes
+expanded with transcript detail, plus overview, decisions, action items (with owners) and open questions.
+Contracts: `Sources/BlurtCore/Meetings.swift`.
+
+| Stream | Target | Scope |
+|---|---|---|
+| WS7a Capture | `BlurtMeetings` | Mic + **system audio** (Core Audio process taps, macOS 14.4+; per-app or global) as two separate streams, live chunked transcription with Parakeet, speaker diarization of system audio (FluidAudio), echo/bleed handling, `MeetingDetector`, system-audio permission |
+| WS7b Summaries | `BlurtCleanup` | `LlamaMeetingSummarizer`: bigger model (Qwen3-8B-class Q4, 24 GB Mac), long-context + map-reduce for multi-hour meetings, user-notes-guided enhanced notes, templates, Q&A; summary golden set + eval |
+| WS7c App | `BlurtApp` | Meetings window (live transcript + notes editor side by side, enhanced-notes view, speaker renaming, Q&A box, Markdown export/copy), `MeetingStore`, menu bar entry, "Meeting detected — take notes?" prompt, recording indicator + consent reminder |
+
+Privacy: audio is transcribed on-device and discarded unless "save audio" is on; recording indicator always
+visible while capturing; optional reminder to tell participants you're taking notes.
