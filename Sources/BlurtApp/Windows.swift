@@ -51,6 +51,7 @@ struct Onboarding: View {
                 ModelStatus(controller: controller)
             default:
                 Text("Try dictation").font(.largeTitle.bold())
+                Text("Hold \(store.preferences.settings.hotkey.displayName) to dictate.")
                 TextField("Your practice text appears here", text: $practice)
                 Button(controller.phase == .recording ? "Stop practice" : "Start practice") {
                     controller.practice()
@@ -104,19 +105,7 @@ struct PreferencesView: View {
     var body: some View {
         TabView {
             Form {
-                Picker("Hotkey", selection: Binding(
-                    get: { hotkeyChoices.firstIndex(of: store.preferences.settings.hotkey) ?? 3 },
-                    set: { index in
-                        if hotkeyChoices.indices.contains(index) {
-                            store.preferences.settings.hotkey = hotkeyChoices[index]
-                        }
-                    }
-                )) {
-                    Text("Fn").tag(0)
-                    Text("Right Option").tag(1)
-                    Text("Right Command").tag(2)
-                    if case .custom = store.preferences.settings.hotkey { Text("Custom").tag(3) }
-                }
+                ShortcutPreferences(store: store, controller: controller)
                 Picker("Microphone", selection: $store.preferences.settings.inputDeviceUID) {
                     Text("System default").tag(nil as String?)
                     ForEach(controller.environment.devices) { Text($0.name).tag(Optional($0.id)) }
@@ -202,8 +191,6 @@ struct PreferencesView: View {
             store.preferences.settings.launchAtLogin = status == .enabled || status == .requiresApproval
         }
     }
-
-    private let hotkeyChoices: [HotkeyBinding] = [.fn, .rightOption, .rightCommand]
 
     private func setLogin(_ enabled: Bool) {
         do {
@@ -306,10 +293,10 @@ struct FnWarning: View {
 
     var body: some View {
         Group {
-            if controller.showFnWarning {
-                Text("Set the Globe key action to Do Nothing to use Fn for dictation.")
+            if let binding = controller.fnWarningBinding {
+                Text("Set the Globe key action to Do Nothing to use \(binding.displayName) in Blurt.")
                 Button("Open Keyboard Settings…") { controller.openKeyboardSettings() }
-                Button("Dismiss Fn Warning") { controller.dismissFnWarning() }
+                Button("Dismiss warning") { controller.dismissFnWarning() }
             }
         }
         .onAppear { controller.refreshFnWarning() }

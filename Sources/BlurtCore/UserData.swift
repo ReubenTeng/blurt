@@ -66,6 +66,8 @@ public struct HistoryItem: Sendable, Codable, Hashable, Identifiable {
 
 public struct BlurtSettings: Sendable, Codable, Equatable {
     public var hotkey: HotkeyBinding = .fn
+    public var handsFreeHotkey: HotkeyBinding?
+    public var commandHotkey: HotkeyBinding?
     public var asrModelID: String = "parakeet-tdt-0.6b-v3"
     public var cleanupModelID: String = "qwen3-4b-instruct-q4km"
     public var cleanupEnabled: Bool = true
@@ -80,4 +82,8 @@ public struct BlurtSettings: Sendable, Codable, Equatable {
     public var saveHistory: Bool = true
     public var launchAtLogin: Bool = false
     public init() {}
+
+    package var shortcuts: HotkeyShortcuts {
+        .init(dictation: hotkey, handsFree: handsFreeHotkey, command: commandHotkey)
+    }
 }

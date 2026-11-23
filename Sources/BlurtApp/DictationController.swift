@@ -24,7 +24,7 @@ final class DictationController: ObservableObject {
     }
 
     @Published private(set) var lastTiming: DictationTiming?
-    @Published private(set) var showFnWarning = false
+    @Published private(set) var fnWarningBinding: HotkeyBinding?
     private(set) var environment: AppEnvironment
     let settings: SettingsStore
     let history: HistoryStore
@@ -39,7 +39,8 @@ final class DictationController: ObservableObject {
     private var monitor: Task<Void, Never>?
     private var stopSignal: AsyncStream<Bool>.Continuation?
     private var settingsObserver: AnyCancellable?
-    private var binding: HotkeyBinding?
+    private var monitoredShortcuts: HotkeyShortcuts?
+    private var recordingShortcut = false
     private var streaming: (any StreamingTranscriptionSession)?
     private var cancellation: Task<Void, Never>?
     private let frontmost: () -> InsertionTarget?
@@ -78,11 +79,10 @@ final class DictationController: ObservableObject {
     }
 
     private func applySettings() {
-        guard phase == .idle else { return }
         let current = settings.preferences.settings
-        if let binding, current.hotkey != binding { listen() }
+        if let monitoredShortcuts, current.shortcuts != monitoredShortcuts { listen() }
         refreshFnWarning()
-        guard modelProgress == nil else { return }
+        guard phase == .idle, modelProgress == nil else { return }
         let changes = environment.apply(current)
         if changes.inputChanged, settings.preferences.onboarded { prewarmRecorder() }
         if changes.modelsChanged {
@@ -102,10 +102,13 @@ final class DictationController: ObservableObject {
     }
 
     func refreshFnWarning() {
+        let shortcuts = settings.preferences.settings.shortcuts
+        let usesFn = [shortcuts.dictation, shortcuts.handsFree, shortcuts.command].compactMap { $0 }
+            .first { $0.modifierFlags.contains(.maskSecondaryFn) }
         let visible = environment.configuredSettings != nil
-            && settings.preferences.settings.hotkey == .fn
             && settings.preferences.fnWarningDismissed != true && !FnKeySettings.isDoNothing
-        if showFnWarning != visible { showFnWarning = visible }
+        let binding = visible ? usesFn : nil
+        if fnWarningBinding != binding { fnWarningBinding = binding }
     }
 
     func dismissFnWarning() {
@@ -120,12 +123,12 @@ final class DictationController: ObservableObject {
     }
 
     func listen() {
-        let hotkey = settings.preferences.settings.hotkey
-        binding = hotkey
-        monitor?.cancel()
-        environment.hotkeys.stop()
+        guard !recordingShortcut else { return }
+        let shortcuts = settings.preferences.settings.shortcuts
+        stopListening()
+        monitoredShortcuts = shortcuts
         do {
-            let events = try environment.hotkeys.start(binding: hotkey)
+            let events = try environment.hotkeys.start(shortcuts: shortcuts)
             monitor = Task { [weak self] in
                 for await event in events {
                     guard !Task.isCancelled else { break }
@@ -133,6 +136,20 @@ final class DictationController: ObservableObject {
                 }
             }
         } catch { notice = message(for: error) }
+    }
+
+    func setShortcutRecording(_ recording: Bool) {
+        guard recordingShortcut != recording else { return }
+        recordingShortcut = recording
+        if recording { stopListening() }
+        else { listen() }
+    }
+
+    private func stopListening() {
+        monitor?.cancel()
+        monitor = nil
+        environment.hotkeys.stop()
+        if phase == .recording, released == nil, trigger != .practice { handle(.cancel) }
     }
 
     func prepareModels() async {
@@ -170,13 +187,14 @@ final class DictationController: ObservableObject {
         case .pressed: begin(.push)
         case .released: if trigger == .push { release() }
         case .commandPressed:
-            if trigger == .push, phase == .recording { trigger = .command }
+            if trigger == .push, phase == .recording, released == nil { trigger = .command }
             else { begin(.command) }
         case .commandReleased: if trigger == .command { release() }
         case .toggleHandsFree:
             if phase == .idle { begin(.handsFree) }
             else if trigger == .handsFree { release() }
-            else if trigger == .push, phase == .recording { trigger = .handsFree }
+            else if trigger == .push, phase == .recording, released == nil { trigger = .handsFree }
+            environment.hotkeys.setHandsFreeLatched(trigger == .handsFree && phase == .recording && released == nil)
         case .cancel:
             guard phase != .idle, phase != .inserting else { return }
             notice = "Cancelled"
@@ -243,6 +261,7 @@ final class DictationController: ObservableObject {
         limit?.cancel()
         stopSignal?.finish()
         stopSignal = nil
+        if trigger == .handsFree { environment.hotkeys.setHandsFreeLatched(false) }
         trigger = nil
         phase = .idle
         worker = nil
