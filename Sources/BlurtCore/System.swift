@@ -14,18 +14,19 @@ public enum HotkeyEvent: Sendable, Equatable {
     case cancel
 }
 
-public enum HotkeyBinding: Sendable, Codable, Hashable {
-    case fn
-    case rightOption
-    case rightCommand
-    /// Arbitrary keyCode + modifier flags (CGEventFlags raw value).
-    case custom(keyCode: UInt16, modifiers: UInt64)
-}
-
 public protocol HotkeyMonitor: AnyObject, Sendable {
     /// Starts a CGEventTap. Throws `BlurtError.permissionDenied(.inputMonitoring/.accessibility)` if not trusted.
-    func start(binding: HotkeyBinding) throws -> AsyncStream<HotkeyEvent>
+    func start(shortcuts: HotkeyShortcuts) throws -> AsyncStream<HotkeyEvent>
+    func setHandsFreeLatched(_ latched: Bool)
     func stop()
+}
+
+public extension HotkeyMonitor {
+    func start(binding: HotkeyBinding) throws -> AsyncStream<HotkeyEvent> {
+        try start(shortcuts: .init(dictation: binding))
+    }
+
+    func setHandsFreeLatched(_ latched: Bool) {}
 }
 
 public protocol ContextProvider: Sendable {

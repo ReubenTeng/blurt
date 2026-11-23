@@ -1,6 +1,7 @@
 import BlurtCore
 import Combine
 import Foundation
+import os
 
 @MainActor
 enum AppLogicTests {
@@ -8,7 +9,10 @@ enum AppLogicTests {
 
     static func run() async -> Bool {
         do {
+            try exerciseBarPlacement()
+            try exerciseDictationStats()
             try await exercise()
+            try await exerciseShortcuts()
             try await exerciseMeetings()
             print("Blurt self-test passed")
             return true
@@ -22,6 +26,100 @@ enum AppLogicTests {
 
     private static func expect(_ condition: Bool, _ message: String) throws {
         guard condition else { throw Failure(message: message) }
+    }
+
+    private static func exerciseBarPlacement() throws {
+        let size = CGSize(width: 40, height: 8)
+        let visible = CGRect(x: -1440, y: 45, width: 1440, height: 850)
+        let idle = DictationBar.frame(for: size, in: visible)
+        try expect(idle == CGRect(x: -740, y: 55, width: 40, height: 8), "Center above the bottom Dock")
+        let autoHide = visible.offsetBy(dx: 0, dy: -45)
+        try expect(DictationBar.frame(for: size, in: autoHide).minY == 10, "Follow the visible frame")
+        try expect(DictationBar.contains(CGPoint(x: idle.minX + 1, y: idle.midY), in: idle),
+                   "Accept clicks on a round end")
+        try expect(!DictationBar.contains(CGPoint(x: idle.minX + 1, y: idle.minY + 1), in: idle),
+                   "Pass clicks through the rounded corner")
+        try expect(!DictationBar.contains(CGPoint(x: idle.midX, y: idle.maxY + 1), in: idle),
+                   "Pass clicks through outside the pill")
+
+        let narrow = CGRect(x: 0, y: 0, width: 600, height: 800)
+        let indicator = CGRect(x: 442, y: 24, width: 142, height: 52)
+        let notice = DictationBar.frame(for: CGSize(width: 366, height: 44), in: narrow, avoiding: indicator)
+        try expect(notice.midX == narrow.midX && notice.minY == indicator.maxY + 8,
+                   "Move above the meeting indicator on a narrow display")
+        try expect(DictationBar.frame(for: size, in: narrow, avoiding: indicator).minY == 10,
+                   "Keep the idle pill at the bottom when the meeting indicator is clear")
+    }
+
+    private static func exerciseDictationStats() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        calendar.firstWeekday = 2
+        let now = Date(timeIntervalSince1970: 1_736_164_800) // Monday, 6 Jan 2025, 12:00 UTC
+        func item(_ daysAgo: Double, _ text: String, spoken: String = "", seconds: Double = 0) -> HistoryItem {
+            HistoryItem(date: now.addingTimeInterval(-daysAgo * 86_400), appName: nil,
+                        rawTranscript: spoken, finalText: text, audioSeconds: seconds,
+                        asrSeconds: 0, cleanupSeconds: 0, totalLatencySeconds: 0)
+        }
+        let items = [
+            item(0, "Personal note", spoken: "one two three four", seconds: 30),
+            item(1, "three separate words", spoken: "five six seven eight nine ten", seconds: 10),
+            item(1, "one", spoken: "skip"),
+            item(2, "the week before"),
+            item(4, "old")
+        ]
+        let stats = DictationStats(items: items, now: now, calendar: calendar)
+        try expect(stats.totalWords == 10 && stats.wordsThisWeek == 2, "Count saved words across the week boundary")
+        try expect(stats.wordsPerMinute == 15, "Calculate WPM from spoken words and recording durations")
+        try expect(stats.dayStreak == 3, "Count each day once and stop at the first gap")
+        let yesterday = DictationStats(items: Array(items.dropFirst()), now: now, calendar: calendar)
+        try expect(yesterday.dayStreak == 2, "Keep the streak through today if yesterday was active")
+        let old = DictationStats(items: [items[4]], now: now, calendar: calendar)
+        try expect(old.dayStreak == 0 && old.wordsPerMinute == nil, "Expire old streaks and omit WPM without recording time")
+
+        calendar.timeZone = TimeZone(identifier: "America/Sao_Paulo")!
+        let clockChange = calendar.date(from: DateComponents(year: 2018, month: 11, day: 4, hour: 12))!
+        var clockChangeItems = Array(items.prefix(2))
+        clockChangeItems[0].date = clockChange
+        clockChangeItems[1].date = clockChange.addingTimeInterval(-86_400)
+        try expect(DictationStats(items: clockChangeItems, now: clockChange, calendar: calendar).dayStreak == 2,
+                   "Keep the streak when the clock moves forward at midnight")
+    }
+
+    private static func exerciseShortcuts() async throws {
+        let suite = "BlurtShortcutTests.\(UUID())"
+        guard let defaults = UserDefaults(suiteName: suite) else { throw Failure(message: "Open shortcut defaults") }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        var environment = AppEnvironment.mock
+        let hotkeys = TestHotkeys()
+        environment.hotkeys = hotkeys
+        let settings = SettingsStore(defaults: defaults)
+        let history = HistoryStore(url: folder.appendingPathComponent("history.sqlite"))
+        let controller = DictationController(environment: environment, settings: settings, history: history)
+        controller.start()
+        try expect(hotkeys.shortcuts == .init(dictation: .fn), "Start with default shortcut")
+
+        let handsFree = HotkeyBinding(keyCode: 96, modifiers: [])
+        settings.preferences.settings.handsFreeHotkey = handsFree
+        let updated = HotkeyShortcuts(dictation: .fn, handsFree: handsFree)
+        for _ in 0..<100 where hotkeys.shortcuts != updated {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try expect(hotkeys.shortcuts == updated, "Restart when the hands-free shortcut changes")
+
+        controller.setShortcutRecording(true)
+        try expect(hotkeys.shortcuts == nil, "Pause the hotkey monitor during recording")
+        settings.preferences.settings.hotkey = .rightOption
+        settings.preferences.settings.commandHotkey = .rightCommand
+        await Task.yield()
+        try expect(hotkeys.shortcuts == nil, "Keep the monitor paused while saving shortcuts")
+        controller.setShortcutRecording(false)
+        try expect(hotkeys.shortcuts == .init(dictation: .rightOption, handsFree: handsFree, command: .rightCommand),
+                   "Resume with the new shortcuts")
     }
 
     private static func exerciseMeetings() async throws {
@@ -89,6 +187,7 @@ enum AppLogicTests {
         let database = folder.appendingPathComponent("history.sqlite")
         let history = HistoryStore(url: database)
         let settings = SettingsStore(defaults: defaults)
+        settings.preferences.settings.showDictationBar = false
         settings.preferences.settings.playSounds = false
         settings.preferences.settings.styles[.email] = .casual
         settings.preferences.dictionary = [DictionaryEntry(written: "Blurt", spokenForms: ["blurt"])]
@@ -97,6 +196,20 @@ enum AppLogicTests {
         try expect(restored.settings == settings.preferences.settings
                    && restored.dictionary == settings.preferences.dictionary
                    && restored.snippets == settings.preferences.snippets, "Settings round trip")
+        let encoded = try JSONEncoder().encode(restored)
+        guard var legacy = try JSONSerialization.jsonObject(with: encoded) as? [String: Any],
+              var legacySettings = legacy["settings"] as? [String: Any] else {
+            throw Failure(message: "Read preferences JSON")
+        }
+        legacySettings.removeValue(forKey: "showDictationBar")
+        legacy["settings"] = legacySettings
+        legacy["onboarded"] = true
+        defaults.set(try JSONSerialization.data(withJSONObject: legacy), forKey: "BlurtPreferences")
+        let migrated = SettingsStore(defaults: defaults).preferences
+        var expectedSettings = restored.settings
+        expectedSettings.showDictationBar = true
+        try expect(migrated.settings == expectedSettings && migrated.dictionary == restored.dictionary
+                   && migrated.snippets == restored.snippets && migrated.onboarded, "Load preferences from before the bar")
 
         var env = AppEnvironment.mock
         let asr = TestASR()
@@ -143,10 +256,10 @@ enum AppLogicTests {
         controller.handle(.toggleHandsFree)
         controller.handle(.released)
         try await Task.sleep(for: .milliseconds(30))
-        try expect(controller.phase == .recording, "Hands-free latch ignores release")
-        controller.handle(.toggleHandsFree)
+        try expect(controller.phase == .recording && controller.isHandsFree, "Hands-free latch ignores release")
+        controller.toggleHandsFreeFromBar()
         await controller.waitUntilIdle()
-        try expect(history.items.count == 2, "Hands-free toggle stops")
+        try expect(!controller.isHandsFree && history.items.count == 2, "Bar finishes hands-free dictation")
 
         await asr.enableStreaming()
         await inserter.failNext()
@@ -173,7 +286,8 @@ enum AppLogicTests {
         settings.preferences.settings.cleanupEnabled = false
         settings.preferences.settings.saveHistory = false
         phases.removeAll()
-        controller.handle(.toggleHandsFree)
+        controller.toggleHandsFreeFromBar()
+        try expect(controller.phase == .recording && controller.isHandsFree, "Bar starts hands-free dictation")
         await controller.waitUntilIdle()
         try expect(phases == [.recording, .transcribing, .inserting, .idle]
                    && controller.lastTranscript == "Streamed" && history.items.count == 3,
@@ -263,6 +377,18 @@ enum AppLogicTests {
         reopened.clear()
         try expect(HistoryStore(url: database).items.isEmpty, "Clear history")
     }
+}
+
+private final class TestHotkeys: HotkeyMonitor {
+    private let state = OSAllocatedUnfairLock<HotkeyShortcuts?>(initialState: nil)
+    var shortcuts: HotkeyShortcuts? { state.withLock { $0 } }
+
+    func start(shortcuts: HotkeyShortcuts) throws -> AsyncStream<HotkeyEvent> {
+        state.withLock { $0 = shortcuts }
+        return AsyncStream { $0.finish() }
+    }
+
+    func stop() { state.withLock { $0 = nil } }
 }
 
 private struct TestContext: ContextProvider {

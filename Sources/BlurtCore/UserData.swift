@@ -66,6 +66,8 @@ public struct HistoryItem: Sendable, Codable, Hashable, Identifiable {
 
 public struct BlurtSettings: Sendable, Codable, Equatable {
     public var hotkey: HotkeyBinding = .fn
+    public var handsFreeHotkey: HotkeyBinding?
+    public var commandHotkey: HotkeyBinding?
     public var asrModelID: String = "parakeet-tdt-0.6b-v3"
     public var cleanupModelID: String = "qwen3-4b-instruct-q4km"
     public var cleanupEnabled: Bool = true
@@ -79,5 +81,28 @@ public struct BlurtSettings: Sendable, Codable, Equatable {
     public var playSounds: Bool = true
     public var saveHistory: Bool = true
     public var launchAtLogin: Bool = false
+    public var showDictationBar: Bool = true
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        self.init()
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        hotkey = try values.decode(HotkeyBinding.self, forKey: .hotkey)
+        handsFreeHotkey = try values.decodeIfPresent(HotkeyBinding.self, forKey: .handsFreeHotkey)
+        commandHotkey = try values.decodeIfPresent(HotkeyBinding.self, forKey: .commandHotkey)
+        asrModelID = try values.decode(String.self, forKey: .asrModelID)
+        cleanupModelID = try values.decode(String.self, forKey: .cleanupModelID)
+        cleanupEnabled = try values.decode(Bool.self, forKey: .cleanupEnabled)
+        language = try values.decodeIfPresent(String.self, forKey: .language)
+        inputDeviceUID = try values.decodeIfPresent(String.self, forKey: .inputDeviceUID)
+        styles = try values.decode([AppCategory: WritingStyle].self, forKey: .styles)
+        playSounds = try values.decode(Bool.self, forKey: .playSounds)
+        saveHistory = try values.decode(Bool.self, forKey: .saveHistory)
+        launchAtLogin = try values.decode(Bool.self, forKey: .launchAtLogin)
+        showDictationBar = try values.decodeIfPresent(Bool.self, forKey: .showDictationBar) ?? showDictationBar
+    }
+
+    package var shortcuts: HotkeyShortcuts {
+        .init(dictation: hotkey, handsFree: handsFreeHotkey, command: commandHotkey)
+    }
 }

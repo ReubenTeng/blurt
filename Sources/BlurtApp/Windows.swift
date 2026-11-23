@@ -51,6 +51,7 @@ struct Onboarding: View {
                 ModelStatus(controller: controller)
             default:
                 Text("Try dictation").font(.largeTitle.bold())
+                Text("Hold \(store.preferences.settings.hotkey.displayName) to dictate.")
                 TextField("Your practice text appears here", text: $practice)
                 Button(controller.phase == .recording ? "Stop practice" : "Start practice") {
                     controller.practice()
@@ -78,7 +79,7 @@ struct Onboarding: View {
 }
 
 @MainActor
-private struct ModelStatus: View {
+struct ModelStatus: View {
     @ObservedObject var controller: DictationController
 
     var body: some View {
@@ -104,19 +105,7 @@ struct PreferencesView: View {
     var body: some View {
         TabView {
             Form {
-                Picker("Hotkey", selection: Binding(
-                    get: { hotkeyChoices.firstIndex(of: store.preferences.settings.hotkey) ?? 3 },
-                    set: { index in
-                        if hotkeyChoices.indices.contains(index) {
-                            store.preferences.settings.hotkey = hotkeyChoices[index]
-                        }
-                    }
-                )) {
-                    Text("Fn").tag(0)
-                    Text("Right Option").tag(1)
-                    Text("Right Command").tag(2)
-                    if case .custom = store.preferences.settings.hotkey { Text("Custom").tag(3) }
-                }
+                ShortcutPreferences(store: store, controller: controller)
                 Picker("Microphone", selection: $store.preferences.settings.inputDeviceUID) {
                     Text("System default").tag(nil as String?)
                     ForEach(controller.environment.devices) { Text($0.name).tag(Optional($0.id)) }
@@ -125,6 +114,7 @@ struct PreferencesView: View {
                         Text("Unavailable").tag(Optional(uid))
                     }
                 }
+                Toggle("Show dictation bar when idle", isOn: $store.preferences.settings.showDictationBar)
                 Toggle("Play recording sounds", isOn: $store.preferences.settings.playSounds)
                 Toggle("Save dictation history", isOn: $store.preferences.settings.saveHistory)
                 Toggle("Launch at login", isOn: Binding(
@@ -146,53 +136,6 @@ struct PreferencesView: View {
                 }
                 ModelStatus(controller: controller)
             }.tabItem { Label("Models", systemImage: "cpu") }
-            ScrollView {
-                VStack(spacing: 10) {
-                    ForEach(AppCategory.allCases, id: \.self) { category in
-                        GroupBox {
-                            let style = Binding(get: { store.preferences.settings.styles[category] ?? .formal },
-                                                set: { store.preferences.settings.styles[category] = $0 })
-                            VStack(alignment: .leading, spacing: 8) {
-                                Picker(category.title, selection: style) {
-                                    Text("Formal").tag(WritingStyle.formal)
-                                    Text("Casual").tag(WritingStyle.casual)
-                                    Text("Very casual").tag(WritingStyle.veryCasual)
-                                }.pickerStyle(.segmented)
-                                Text(style.wrappedValue.example).foregroundStyle(.secondary)
-                            }.padding(5)
-                        } label: { Text(category.title) }
-                    }
-                }.padding()
-            }.tabItem { Label("Style", systemImage: "textformat") }
-            Form {
-                ForEach($store.preferences.dictionary) { $entry in
-                    Section {
-                        TextField("Written form", text: $entry.written)
-                        TextField("Spoken forms (comma separated)", text: Binding(
-                            get: { entry.spokenForms.joined(separator: ",") },
-                            set: { entry.spokenForms = $0.components(separatedBy: ",") }
-                        ))
-                        Button("Delete", role: .destructive) {
-                            let id = entry.id
-                            store.preferences.dictionary.removeAll { $0.id == id }
-                        }
-                    }
-                }
-                Button("Add word") { store.preferences.dictionary.append(DictionaryEntry(written: "")) }
-            }.tabItem { Label("Dictionary", systemImage: "book") }
-            Form {
-                ForEach($store.preferences.snippets) { $snippet in
-                    Section {
-                        TextField("Spoken trigger", text: $snippet.trigger)
-                        TextField("Insert text", text: $snippet.expansion, axis: .vertical)
-                        Button("Delete", role: .destructive) {
-                            let id = snippet.id
-                            store.preferences.snippets.removeAll { $0.id == id }
-                        }
-                    }
-                }
-                Button("Add snippet") { store.preferences.snippets.append(Snippet(trigger: "", expansion: "")) }
-            }.tabItem { Label("Snippets", systemImage: "text.badge.plus") }
             MeetingPreferencesView(controller: meetings).tabItem { Label("Meetings", systemImage: "text.bubble") }
         }
         .formStyle(.grouped)
@@ -202,8 +145,6 @@ struct PreferencesView: View {
             store.preferences.settings.launchAtLogin = status == .enabled || status == .requiresApproval
         }
     }
-
-    private let hotkeyChoices: [HotkeyBinding] = [.fn, .rightOption, .rightCommand]
 
     private func setLogin(_ enabled: Bool) {
         do {
@@ -276,29 +217,6 @@ struct HistoryView: View {
     }
 }
 
-private extension AppCategory {
-    var title: String {
-        switch self {
-        case .personalMessage: "Personal messages"
-        case .workMessage: "Work messages"
-        case .email: "Email"
-        case .code: "Code"
-        case .document: "Documents"
-        case .other: "Other apps"
-        }
-    }
-}
-
-private extension WritingStyle {
-    var example: String {
-        switch self {
-        case .formal: "I can send the revised draft this afternoon."
-        case .casual: "I can send the new draft this afternoon"
-        case .veryCasual: "can send the draft this afternoon"
-        }
-    }
-}
-
 @MainActor
 struct FnWarning: View {
     @ObservedObject var controller: DictationController
@@ -306,10 +224,10 @@ struct FnWarning: View {
 
     var body: some View {
         Group {
-            if controller.showFnWarning {
-                Text("Set the Globe key action to Do Nothing to use Fn for dictation.")
+            if let binding = controller.fnWarningBinding {
+                Text("Set the Globe key action to Do Nothing to use \(binding.displayName) in Blurt.")
                 Button("Open Keyboard Settings…") { controller.openKeyboardSettings() }
-                Button("Dismiss Fn Warning") { controller.dismissFnWarning() }
+                Button("Dismiss warning") { controller.dismissFnWarning() }
             }
         }
         .onAppear { controller.refreshFnWarning() }

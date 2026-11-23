@@ -114,7 +114,7 @@ struct DemoInserter: TextInserter {
 }
 
 final class DemoHotkeys: HotkeyMonitor {
-    func start(binding: HotkeyBinding) throws -> AsyncStream<HotkeyEvent> {
+    func start(shortcuts: HotkeyShortcuts) throws -> AsyncStream<HotkeyEvent> {
         AsyncStream { $0.finish() }
     }
     func stop() {}
