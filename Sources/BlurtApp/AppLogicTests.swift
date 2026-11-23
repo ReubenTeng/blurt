@@ -9,6 +9,7 @@ enum AppLogicTests {
     static func run() async -> Bool {
         do {
             try exerciseBarPlacement()
+            try exerciseDictationStats()
             try await exercise()
             try await exerciseMeetings()
             print("Blurt self-test passed")
@@ -46,6 +47,41 @@ enum AppLogicTests {
                    "Move above the meeting indicator on a narrow display")
         try expect(DictationBar.frame(for: size, in: narrow, avoiding: indicator).minY == 10,
                    "Keep the idle pill at the bottom when the meeting indicator is clear")
+    }
+
+    private static func exerciseDictationStats() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        calendar.firstWeekday = 2
+        let now = Date(timeIntervalSince1970: 1_736_164_800) // Monday, 6 Jan 2025, 12:00 UTC
+        func item(_ daysAgo: Double, _ text: String, spoken: String = "", seconds: Double = 0) -> HistoryItem {
+            HistoryItem(date: now.addingTimeInterval(-daysAgo * 86_400), appName: nil,
+                        rawTranscript: spoken, finalText: text, audioSeconds: seconds,
+                        asrSeconds: 0, cleanupSeconds: 0, totalLatencySeconds: 0)
+        }
+        let items = [
+            item(0, "Personal note", spoken: "one two three four", seconds: 30),
+            item(1, "three separate words", spoken: "five six seven eight nine ten", seconds: 10),
+            item(1, "one", spoken: "skip"),
+            item(2, "the week before"),
+            item(4, "old")
+        ]
+        let stats = DictationStats(items: items, now: now, calendar: calendar)
+        try expect(stats.totalWords == 10 && stats.wordsThisWeek == 2, "Count saved words across the week boundary")
+        try expect(stats.wordsPerMinute == 15, "Calculate WPM from spoken words and recording durations")
+        try expect(stats.dayStreak == 3, "Count each day once and stop at the first gap")
+        let yesterday = DictationStats(items: Array(items.dropFirst()), now: now, calendar: calendar)
+        try expect(yesterday.dayStreak == 2, "Keep the streak through today if yesterday was active")
+        let old = DictationStats(items: [items[4]], now: now, calendar: calendar)
+        try expect(old.dayStreak == 0 && old.wordsPerMinute == nil, "Expire old streaks and omit WPM without recording time")
+
+        calendar.timeZone = TimeZone(identifier: "America/Sao_Paulo")!
+        let clockChange = calendar.date(from: DateComponents(year: 2018, month: 11, day: 4, hour: 12))!
+        var clockChangeItems = Array(items.prefix(2))
+        clockChangeItems[0].date = clockChange
+        clockChangeItems[1].date = clockChange.addingTimeInterval(-86_400)
+        try expect(DictationStats(items: clockChangeItems, now: clockChange, calendar: calendar).dayStreak == 2,
+                   "Keep the streak when the clock moves forward at midnight")
     }
 
     private static func exerciseMeetings() async throws {

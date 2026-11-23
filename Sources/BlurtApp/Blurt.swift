@@ -9,6 +9,7 @@ struct Blurt: App {
     @NSApplicationDelegateAdaptor(AppLauncher.self) private var launcher
     @StateObject private var meetings: MeetingController
     private let meetingsWindow: MeetingsWindow
+    private let navigation: MainWindowNavigation
     private let showWelcome: Bool
 
     init() {
@@ -20,19 +21,23 @@ struct Blurt: App {
         let environment = AppEnvironment.live(settings: settings.preferences.settings)
         let controller = DictationController(environment: environment, settings: settings, history: HistoryStore())
         let meetings = MeetingController(environment: environment)
-        let meetingsWindow = MeetingsWindow(controller: meetings, settings: settings)
+        let navigation = MainWindowNavigation(settings: settings)
+        let meetingsWindow = MeetingsWindow(controller: meetings, settings: settings, navigation: navigation)
         _meetings = StateObject(wrappedValue: meetings)
         self.meetingsWindow = meetingsWindow
+        self.navigation = navigation
         _controller = StateObject(wrappedValue: controller)
         showWelcome = !settings.preferences.onboarded
         launcher.startupController = controller
         launcher.meetings = meetings
         launcher.meetingsWindow = meetingsWindow
+        launcher.navigation = navigation
     }
 
     var body: some Scene {
         MenuBarExtra {
-            MenuContent(controller: controller, meetings: meetings, meetingsWindow: meetingsWindow)
+            MenuContent(controller: controller, meetings: meetings, meetingsWindow: meetingsWindow,
+                        navigation: navigation)
         } label: {
             Image(systemName: controller.phase == .recording ? "mic.fill" : "waveform")
                 .accessibilityLabel("Blurt")
@@ -40,13 +45,20 @@ struct Blurt: App {
         }
         Window("Welcome to Blurt", id: "welcome") {
             Onboarding(controller: controller)
+                .modifier(RegisterWindowAction(navigation: navigation))
         }
         .defaultPosition(.center)
         .defaultLaunchBehavior(showWelcome ? .presented : .suppressed)
-        Window("Blurt History", id: "history") {
-            HistoryView(controller: controller)
+        .restorationBehavior(.disabled)
+        Window("Blurt", id: MainWindow.id) {
+            MainWindow(navigation: navigation, controller: controller, meetings: meetings)
+                .modifier(RegisterWindowAction(navigation: navigation))
         }
-        .defaultLaunchBehavior(.suppressed)
+        .defaultSize(width: 1120, height: 700)
+        .defaultPosition(.center)
+        .windowResizability(.contentMinSize)
+        .defaultLaunchBehavior(showWelcome ? .suppressed : .presented)
+        .restorationBehavior(.disabled)
         Settings {
             PreferencesView(store: controller.settings, controller: controller, meetings: meetings)
         }
@@ -61,10 +73,19 @@ final class AppLauncher: NSObject, NSApplicationDelegate {
     var meetings: MeetingController?
     var meetingsWindow: MeetingsWindow?
     private var meetingPanels: MeetingPanels?
+    var navigation: MainWindowNavigation?
 
     func applicationWillTerminate(_ notification: Notification) { meetings?.flush() }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if flag && sender.windows.contains(where: { !($0 is NSPanel) && ($0.isVisible || $0.isMiniaturized) }) {
+            return true
+        }
+        return navigation?.reopen() != true
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
         guard let controller = startupController else { return }
         if let meetings, let meetingsWindow {
             meetingPanels = MeetingPanels(controller: meetings, window: meetingsWindow)
@@ -82,9 +103,12 @@ private struct MenuContent: View {
     @ObservedObject var controller: DictationController
     @ObservedObject var meetings: MeetingController
     let meetingsWindow: MeetingsWindow
+    let navigation: MainWindowNavigation
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        Button("Open Blurt") { navigation.open() }
+        Divider()
         Text(controller.phase.rawValue.capitalized)
         if let progress = controller.modelProgress {
             Text("Preparing models \(progress, format: .percent.precision(.fractionLength(0)))")
@@ -113,7 +137,7 @@ private struct MenuContent: View {
             }
         }
         Divider()
-        Button("History…") { show("history") }
+        Button("History…") { navigation.open(.history) }
         SettingsLink { Text("Settings…") }
             .keyboardShortcut(",")
         Button("Welcome…") { show("welcome") }
