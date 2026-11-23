@@ -1,6 +1,7 @@
 import BlurtCore
 import Combine
 import Foundation
+import os
 
 @MainActor
 enum AppLogicTests {
@@ -11,6 +12,7 @@ enum AppLogicTests {
             try exerciseBarPlacement()
             try exerciseDictationStats()
             try await exercise()
+            try await exerciseShortcuts()
             try await exerciseMeetings()
             print("Blurt self-test passed")
             return true
@@ -82,6 +84,42 @@ enum AppLogicTests {
         clockChangeItems[1].date = clockChange.addingTimeInterval(-86_400)
         try expect(DictationStats(items: clockChangeItems, now: clockChange, calendar: calendar).dayStreak == 2,
                    "Keep the streak when the clock moves forward at midnight")
+    }
+
+    private static func exerciseShortcuts() async throws {
+        let suite = "BlurtShortcutTests.\(UUID())"
+        guard let defaults = UserDefaults(suiteName: suite) else { throw Failure(message: "Open shortcut defaults") }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        var environment = AppEnvironment.mock
+        let hotkeys = TestHotkeys()
+        environment.hotkeys = hotkeys
+        let settings = SettingsStore(defaults: defaults)
+        let history = HistoryStore(url: folder.appendingPathComponent("history.sqlite"))
+        let controller = DictationController(environment: environment, settings: settings, history: history)
+        controller.start()
+        try expect(hotkeys.shortcuts == .init(dictation: .fn), "Start with default shortcut")
+
+        let handsFree = HotkeyBinding(keyCode: 96, modifiers: [])
+        settings.preferences.settings.handsFreeHotkey = handsFree
+        let updated = HotkeyShortcuts(dictation: .fn, handsFree: handsFree)
+        for _ in 0..<100 where hotkeys.shortcuts != updated {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try expect(hotkeys.shortcuts == updated, "Restart when the hands-free shortcut changes")
+
+        controller.setShortcutRecording(true)
+        try expect(hotkeys.shortcuts == nil, "Pause the hotkey monitor during recording")
+        settings.preferences.settings.hotkey = .rightOption
+        settings.preferences.settings.commandHotkey = .rightCommand
+        await Task.yield()
+        try expect(hotkeys.shortcuts == nil, "Keep the monitor paused while saving shortcuts")
+        controller.setShortcutRecording(false)
+        try expect(hotkeys.shortcuts == .init(dictation: .rightOption, handsFree: handsFree, command: .rightCommand),
+                   "Resume with the new shortcuts")
     }
 
     private static func exerciseMeetings() async throws {
@@ -339,6 +377,18 @@ enum AppLogicTests {
         reopened.clear()
         try expect(HistoryStore(url: database).items.isEmpty, "Clear history")
     }
+}
+
+private final class TestHotkeys: HotkeyMonitor {
+    private let state = OSAllocatedUnfairLock<HotkeyShortcuts?>(initialState: nil)
+    var shortcuts: HotkeyShortcuts? { state.withLock { $0 } }
+
+    func start(shortcuts: HotkeyShortcuts) throws -> AsyncStream<HotkeyEvent> {
+        state.withLock { $0 = shortcuts }
+        return AsyncStream { $0.finish() }
+    }
+
+    func stop() { state.withLock { $0 = nil } }
 }
 
 private struct TestContext: ContextProvider {

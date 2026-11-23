@@ -10,7 +10,7 @@ public final class EventTapHotkeyMonitor: HotkeyMonitor {
     public init() {}
     deinit { stop() }
 
-    public func start(binding: HotkeyBinding) throws -> AsyncStream<HotkeyEvent> {
+    public func start(shortcuts: HotkeyShortcuts) throws -> AsyncStream<HotkeyEvent> {
         try session.withLock { current in
             current?.stop()
             current = nil
@@ -19,7 +19,7 @@ public final class EventTapHotkeyMonitor: HotkeyMonitor {
             }
             guard AXIsProcessTrusted() else { throw BlurtError.permissionDenied(.accessibility) }
             let (stream, continuation) = AsyncStream.makeStream(of: HotkeyEvent.self)
-            let tap = TapSession(binding: binding, continuation: continuation)
+            let tap = TapSession(shortcuts: shortcuts, continuation: continuation)
             try tap.start()
             current = tap
             continuation.onTermination = { [weak tap] _ in tap?.stop() }
@@ -33,23 +33,22 @@ public final class EventTapHotkeyMonitor: HotkeyMonitor {
             current = nil
         }
     }
+
+    public func setHandsFreeLatched(_ latched: Bool) {
+        session.withLock { $0?.setHandsFreeLatched(latched) }
+    }
 }
 
 private final class TapSession: @unchecked Sendable {
     private let lock = NSLock()
-    private let binding: HotkeyBinding
     private let continuation: AsyncStream<HotkeyEvent>.Continuation
-    private var gestures: HotkeyGestures
+    private var keyboard: HotkeyKeyboard
     private var port: CFMachPort?
     private var source: CFRunLoopSource?
-    private var triggerHeld = false
-    private var escapeSuppressed = false
-    private var generation = 0
 
-    init(binding: HotkeyBinding, continuation: AsyncStream<HotkeyEvent>.Continuation) {
-        self.binding = binding
+    init(shortcuts: HotkeyShortcuts, continuation: AsyncStream<HotkeyEvent>.Continuation) {
         self.continuation = continuation
-        gestures = .init(binding: binding)
+        keyboard = .init(shortcuts: shortcuts, flags: CGEventSource.flagsState(.combinedSessionState))
     }
 
     func start() throws {
@@ -93,87 +92,38 @@ private final class TapSession: @unchecked Sendable {
         defer { lock.unlock() }
         guard let port else { return false }
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            for output in gestures.reset() { continuation.yield(output) }
-            triggerHeld = false
-            escapeSuppressed = false
-            generation += 1
+            for output in keyboard.reset(flags: CGEventSource.flagsState(.combinedSessionState)) {
+                continuation.yield(output)
+            }
             if type == .tapDisabledByTimeout { CGEvent.tapEnable(tap: port, enable: true) }
             return false
         }
         let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
-        let flags = event.flags
-        if code == 53 {
-            if type == .keyUp, escapeSuppressed {
-                escapeSuppressed = false
-                return true
-            }
-            if type == .keyDown, escapeSuppressed { return true }
-        }
-        guard let input = input(type, code, flags, event) else { return false }
         let now = DispatchTime.now().uptimeNanoseconds
-        let outputs = gestures.handle(input, at: now)
-        for output in outputs { continuation.yield(output) }
-        if input == .triggerDown, binding == .fn {
-            generation += 1
-            let ticket = generation
-            DispatchQueue.main.asyncAfter(deadline: DispatchTime(uptimeNanoseconds: now + 150_000_000)) { [weak self] in
-                self?.tick(ticket)
-            }
-            if flags.contains(.maskControl) {
-                for output in gestures.handle(.controlDown, at: now) { continuation.yield(output) }
+        let result = keyboard.handle(type, code: code, flags: event.flags,
+                                     repeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0, at: now)
+        for output in result.events { continuation.yield(output) }
+        if result.scheduleTick {
+            DispatchQueue.main.asyncAfter(deadline: DispatchTime(uptimeNanoseconds: now + HotkeyGestures.grace)) { [weak self] in
+                self?.tick()
             }
         }
-        if input == .escape {
-            if outputs.contains(.cancel) {
-                escapeSuppressed = true
-                return true
-            }
-            // The controller can still be transcribing or cleaning after key-up.
-            continuation.yield(.cancel)
-        }
-        return false
+        return result.swallow
     }
 
-    private func tick(_ ticket: Int) {
+    func setHandsFreeLatched(_ latched: Bool) {
         lock.lock()
         defer { lock.unlock() }
-        guard port != nil, generation == ticket else { return }
-        for output in gestures.handle(.tick, at: DispatchTime.now().uptimeNanoseconds) {
+        keyboard.setHandsFreeLatched(latched)
+    }
+
+    private func tick() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard port != nil else { return }
+        for output in keyboard.tick(at: DispatchTime.now().uptimeNanoseconds) {
             continuation.yield(output)
         }
-    }
-
-    private func input(_ type: CGEventType, _ code: UInt16, _ flags: CGEventFlags,
-                       _ event: CGEvent) -> HotkeyGestures.Input? {
-        switch binding {
-        case .fn where type == .flagsChanged && code == 63:
-            return trigger(flags.contains(.maskSecondaryFn))
-        case .rightOption where type == .flagsChanged && code == 61:
-            return trigger(flags.rawValue & 0x40 != 0)
-        case .rightCommand where type == .flagsChanged && code == 54:
-            return trigger(flags.rawValue & 0x10 != 0)
-        case let .custom(keyCode, modifiers) where code == keyCode:
-            let relevant: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl,
-                                          .maskShift, .maskSecondaryFn, .maskAlphaShift, .maskNumericPad]
-            if type == .keyUp { return trigger(false) }
-            if type == .keyDown, flags.intersection(relevant) == CGEventFlags(rawValue: modifiers).intersection(relevant) {
-                return trigger(true)
-            }
-        default: break
-        }
-        if type == .flagsChanged, code == 59 || code == 62 {
-            return flags.contains(.maskControl) ? .controlDown : .controlUp
-        }
-        guard type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return nil }
-        if code == 53 { return .escape }
-        if code == 49 { return .space }
-        return .otherKey
-    }
-
-    private func trigger(_ down: Bool) -> HotkeyGestures.Input? {
-        guard down != triggerHeld else { return nil }
-        triggerHeld = down
-        return down ? .triggerDown : .triggerUp
     }
 }
 

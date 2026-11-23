@@ -66,6 +66,8 @@ public struct HistoryItem: Sendable, Codable, Hashable, Identifiable {
 
 public struct BlurtSettings: Sendable, Codable, Equatable {
     public var hotkey: HotkeyBinding = .fn
+    public var handsFreeHotkey: HotkeyBinding?
+    public var commandHotkey: HotkeyBinding?
     public var asrModelID: String = "parakeet-tdt-0.6b-v3"
     public var cleanupModelID: String = "qwen3-4b-instruct-q4km"
     public var cleanupEnabled: Bool = true
@@ -86,6 +88,8 @@ public struct BlurtSettings: Sendable, Codable, Equatable {
         self.init()
         let values = try decoder.container(keyedBy: CodingKeys.self)
         hotkey = try values.decode(HotkeyBinding.self, forKey: .hotkey)
+        handsFreeHotkey = try values.decodeIfPresent(HotkeyBinding.self, forKey: .handsFreeHotkey)
+        commandHotkey = try values.decodeIfPresent(HotkeyBinding.self, forKey: .commandHotkey)
         asrModelID = try values.decode(String.self, forKey: .asrModelID)
         cleanupModelID = try values.decode(String.self, forKey: .cleanupModelID)
         cleanupEnabled = try values.decode(Bool.self, forKey: .cleanupEnabled)
@@ -96,5 +100,9 @@ public struct BlurtSettings: Sendable, Codable, Equatable {
         saveHistory = try values.decode(Bool.self, forKey: .saveHistory)
         launchAtLogin = try values.decode(Bool.self, forKey: .launchAtLogin)
         showDictationBar = try values.decodeIfPresent(Bool.self, forKey: .showDictationBar) ?? showDictationBar
+    }
+
+    package var shortcuts: HotkeyShortcuts {
+        .init(dictation: hotkey, handsFree: handsFreeHotkey, command: commandHotkey)
     }
 }

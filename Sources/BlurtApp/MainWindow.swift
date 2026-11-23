@@ -169,14 +169,7 @@ private struct DictationHome: View {
         }
     }
 
-    private var hotkeyName: String {
-        switch store.preferences.settings.hotkey {
-        case .fn: "fn"
-        case .rightOption: "Right Option"
-        case .rightCommand: "Right Command"
-        default: "your dictation shortcut"
-        }
-    }
+    private var hotkeyName: String { store.preferences.settings.hotkey.displayName }
 
     private func activity(now: Date, calendar: Calendar) -> some View {
         let stats = DictationStats(items: history.items, now: now, calendar: calendar)

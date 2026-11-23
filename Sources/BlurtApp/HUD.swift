@@ -249,12 +249,7 @@ private struct DictationBarContent: View {
     }
 
     private var hint: String {
-        switch settings.preferences.settings.hotkey {
-        case .fn: "Click or hold Fn to dictate"
-        case .rightOption: "Click or hold Right Option to dictate"
-        case .rightCommand: "Click or hold Right Command to dictate"
-        case .custom: "Click or hold your hotkey to dictate"
-        }
+        "Click or hold \(settings.preferences.settings.hotkey.displayName) to dictate"
     }
 
     private var recording: some View {
