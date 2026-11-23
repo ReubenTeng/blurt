@@ -6,28 +6,17 @@ import SwiftUI
 final class MeetingsWindow {
     private let controller: MeetingController
     private let settings: SettingsStore
-    private var window: NSWindow?
+    private let navigation: MainWindowNavigation
 
-    init(controller: MeetingController, settings: SettingsStore) {
+    init(controller: MeetingController, settings: SettingsStore, navigation: MainWindowNavigation) {
         self.controller = controller
         self.settings = settings
+        self.navigation = navigation
     }
 
     func open(_ id: UUID? = nil) {
         if let id { controller.selection = id }
-        if window == nil {
-            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1080, height: 690),
-                                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                                  backing: .buffered, defer: false)
-            window.title = "Meetings"
-            window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: MeetingsView(controller: controller, settings: settings))
-            window.contentMinSize = .init(width: 900, height: 520)
-            window.center()
-            self.window = window
-        }
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        navigation.open(.meetings)
     }
 
     func start(_ app: MeetingController.Detection? = nil) {
@@ -48,7 +37,7 @@ struct MeetingsView: View {
 
     var body: some View {
         HSplitView {
-            sidebar.frame(minWidth: 195, idealWidth: 225, maxWidth: 300)
+            sidebar.frame(minWidth: 160, idealWidth: 195, maxWidth: 260)
             VStack(spacing: 0) {
                 if let error = controller.error {
                     HStack {
@@ -62,7 +51,7 @@ struct MeetingsView: View {
                 } else {
                     ContentUnavailableView("No meeting selected", systemImage: "text.bubble")
                 }
-            }.frame(minWidth: 690, maxWidth: .infinity, maxHeight: .infinity)
+            }.frame(minWidth: 515, maxWidth: .infinity, maxHeight: .infinity)
         }
         .sheet(isPresented: $controller.permissionSheet) {
             VStack(alignment: .leading, spacing: 16) {
@@ -199,10 +188,6 @@ private struct MeetingDetail: View {
             HStack(spacing: 12) {
                 Label(meetingTime(live ? controller.elapsed : meeting.transcript.duration), systemImage: "clock")
                     .monospacedDigit().foregroundStyle(.secondary)
-                if live {
-                    meter(.microphone, label: "Mic")
-                    meter(.system, label: "System")
-                }
                 Spacer()
                 Picker("Template", selection: Binding(get: { meeting.template }, set: { value in
                     controller.edit(meeting.id) { $0.template = value }
@@ -219,6 +204,12 @@ private struct MeetingDetail: View {
                     }.disabled(controller.busy)
                 }
             }.font(.callout)
+            if live {
+                HStack(spacing: 12) {
+                    meter(.microphone, label: "Mic")
+                    meter(.system, label: "System")
+                }.font(.callout)
+            }
             if live && controller.showConsent {
                 Label("Let participants know you're taking notes", systemImage: "person.2")
                     .font(.callout).foregroundStyle(.secondary)

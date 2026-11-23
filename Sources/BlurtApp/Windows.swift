@@ -78,7 +78,7 @@ struct Onboarding: View {
 }
 
 @MainActor
-private struct ModelStatus: View {
+struct ModelStatus: View {
     @ObservedObject var controller: DictationController
 
     var body: some View {
@@ -146,53 +146,6 @@ struct PreferencesView: View {
                 }
                 ModelStatus(controller: controller)
             }.tabItem { Label("Models", systemImage: "cpu") }
-            ScrollView {
-                VStack(spacing: 10) {
-                    ForEach(AppCategory.allCases, id: \.self) { category in
-                        GroupBox {
-                            let style = Binding(get: { store.preferences.settings.styles[category] ?? .formal },
-                                                set: { store.preferences.settings.styles[category] = $0 })
-                            VStack(alignment: .leading, spacing: 8) {
-                                Picker(category.title, selection: style) {
-                                    Text("Formal").tag(WritingStyle.formal)
-                                    Text("Casual").tag(WritingStyle.casual)
-                                    Text("Very casual").tag(WritingStyle.veryCasual)
-                                }.pickerStyle(.segmented)
-                                Text(style.wrappedValue.example).foregroundStyle(.secondary)
-                            }.padding(5)
-                        } label: { Text(category.title) }
-                    }
-                }.padding()
-            }.tabItem { Label("Style", systemImage: "textformat") }
-            Form {
-                ForEach($store.preferences.dictionary) { $entry in
-                    Section {
-                        TextField("Written form", text: $entry.written)
-                        TextField("Spoken forms (comma separated)", text: Binding(
-                            get: { entry.spokenForms.joined(separator: ",") },
-                            set: { entry.spokenForms = $0.components(separatedBy: ",") }
-                        ))
-                        Button("Delete", role: .destructive) {
-                            let id = entry.id
-                            store.preferences.dictionary.removeAll { $0.id == id }
-                        }
-                    }
-                }
-                Button("Add word") { store.preferences.dictionary.append(DictionaryEntry(written: "")) }
-            }.tabItem { Label("Dictionary", systemImage: "book") }
-            Form {
-                ForEach($store.preferences.snippets) { $snippet in
-                    Section {
-                        TextField("Spoken trigger", text: $snippet.trigger)
-                        TextField("Insert text", text: $snippet.expansion, axis: .vertical)
-                        Button("Delete", role: .destructive) {
-                            let id = snippet.id
-                            store.preferences.snippets.removeAll { $0.id == id }
-                        }
-                    }
-                }
-                Button("Add snippet") { store.preferences.snippets.append(Snippet(trigger: "", expansion: "")) }
-            }.tabItem { Label("Snippets", systemImage: "text.badge.plus") }
             MeetingPreferencesView(controller: meetings).tabItem { Label("Meetings", systemImage: "text.bubble") }
         }
         .formStyle(.grouped)
@@ -272,29 +225,6 @@ struct HistoryView: View {
         .frame(minWidth: 620, minHeight: 350)
         .confirmationDialog("Delete all dictation history?", isPresented: $confirmClear) {
             Button("Delete all", role: .destructive) { history.clear() }
-        }
-    }
-}
-
-private extension AppCategory {
-    var title: String {
-        switch self {
-        case .personalMessage: "Personal messages"
-        case .workMessage: "Work messages"
-        case .email: "Email"
-        case .code: "Code"
-        case .document: "Documents"
-        case .other: "Other apps"
-        }
-    }
-}
-
-private extension WritingStyle {
-    var example: String {
-        switch self {
-        case .formal: "I can send the revised draft this afternoon."
-        case .casual: "I can send the new draft this afternoon"
-        case .veryCasual: "can send the draft this afternoon"
         }
     }
 }
