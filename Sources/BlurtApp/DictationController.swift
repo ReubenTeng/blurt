@@ -25,6 +25,7 @@ final class DictationController: ObservableObject {
 
     @Published private(set) var lastTiming: DictationTiming?
     @Published private(set) var showFnWarning = false
+    var isHandsFree: Bool { trigger == .handsFree }
     private(set) var environment: AppEnvironment
     let settings: SettingsStore
     let history: HistoryStore
@@ -33,7 +34,7 @@ final class DictationController: ObservableObject {
     private let clock = ContinuousClock()
     private var started: ContinuousClock.Instant?
     private var released: ContinuousClock.Instant?
-    private var trigger: Trigger?
+    @Published private var trigger: Trigger?
     private var worker: Task<Void, Never>?
     private var limit: Task<Void, Never>?
     private var monitor: Task<Void, Never>?
@@ -187,6 +188,8 @@ final class DictationController: ObservableObject {
             }
         }
     }
+
+    public func toggleHandsFreeFromBar() { handle(.toggleHandsFree) }
 
     func practice() {
         if trigger == .practice { release() }

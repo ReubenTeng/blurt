@@ -79,5 +79,22 @@ public struct BlurtSettings: Sendable, Codable, Equatable {
     public var playSounds: Bool = true
     public var saveHistory: Bool = true
     public var launchAtLogin: Bool = false
+    public var showDictationBar: Bool = true
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        self.init()
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        hotkey = try values.decode(HotkeyBinding.self, forKey: .hotkey)
+        asrModelID = try values.decode(String.self, forKey: .asrModelID)
+        cleanupModelID = try values.decode(String.self, forKey: .cleanupModelID)
+        cleanupEnabled = try values.decode(Bool.self, forKey: .cleanupEnabled)
+        language = try values.decodeIfPresent(String.self, forKey: .language)
+        inputDeviceUID = try values.decodeIfPresent(String.self, forKey: .inputDeviceUID)
+        styles = try values.decode([AppCategory: WritingStyle].self, forKey: .styles)
+        playSounds = try values.decode(Bool.self, forKey: .playSounds)
+        saveHistory = try values.decode(Bool.self, forKey: .saveHistory)
+        launchAtLogin = try values.decode(Bool.self, forKey: .launchAtLogin)
+        showDictationBar = try values.decodeIfPresent(Bool.self, forKey: .showDictationBar) ?? showDictationBar
+    }
 }

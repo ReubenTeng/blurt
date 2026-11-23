@@ -8,6 +8,7 @@ enum AppLogicTests {
 
     static func run() async -> Bool {
         do {
+            try exerciseBarPlacement()
             try await exercise()
             try await exerciseMeetings()
             print("Blurt self-test passed")
@@ -22,6 +23,29 @@ enum AppLogicTests {
 
     private static func expect(_ condition: Bool, _ message: String) throws {
         guard condition else { throw Failure(message: message) }
+    }
+
+    private static func exerciseBarPlacement() throws {
+        let size = CGSize(width: 40, height: 8)
+        let visible = CGRect(x: -1440, y: 45, width: 1440, height: 850)
+        let idle = DictationBar.frame(for: size, in: visible)
+        try expect(idle == CGRect(x: -740, y: 55, width: 40, height: 8), "Center above the bottom Dock")
+        let autoHide = visible.offsetBy(dx: 0, dy: -45)
+        try expect(DictationBar.frame(for: size, in: autoHide).minY == 10, "Follow the visible frame")
+        try expect(DictationBar.contains(CGPoint(x: idle.minX + 1, y: idle.midY), in: idle),
+                   "Accept clicks on a round end")
+        try expect(!DictationBar.contains(CGPoint(x: idle.minX + 1, y: idle.minY + 1), in: idle),
+                   "Pass clicks through the rounded corner")
+        try expect(!DictationBar.contains(CGPoint(x: idle.midX, y: idle.maxY + 1), in: idle),
+                   "Pass clicks through outside the pill")
+
+        let narrow = CGRect(x: 0, y: 0, width: 600, height: 800)
+        let indicator = CGRect(x: 442, y: 24, width: 142, height: 52)
+        let notice = DictationBar.frame(for: CGSize(width: 366, height: 44), in: narrow, avoiding: indicator)
+        try expect(notice.midX == narrow.midX && notice.minY == indicator.maxY + 8,
+                   "Move above the meeting indicator on a narrow display")
+        try expect(DictationBar.frame(for: size, in: narrow, avoiding: indicator).minY == 10,
+                   "Keep the idle pill at the bottom when the meeting indicator is clear")
     }
 
     private static func exerciseMeetings() async throws {
@@ -89,6 +113,7 @@ enum AppLogicTests {
         let database = folder.appendingPathComponent("history.sqlite")
         let history = HistoryStore(url: database)
         let settings = SettingsStore(defaults: defaults)
+        settings.preferences.settings.showDictationBar = false
         settings.preferences.settings.playSounds = false
         settings.preferences.settings.styles[.email] = .casual
         settings.preferences.dictionary = [DictionaryEntry(written: "Blurt", spokenForms: ["blurt"])]
@@ -97,6 +122,20 @@ enum AppLogicTests {
         try expect(restored.settings == settings.preferences.settings
                    && restored.dictionary == settings.preferences.dictionary
                    && restored.snippets == settings.preferences.snippets, "Settings round trip")
+        let encoded = try JSONEncoder().encode(restored)
+        guard var legacy = try JSONSerialization.jsonObject(with: encoded) as? [String: Any],
+              var legacySettings = legacy["settings"] as? [String: Any] else {
+            throw Failure(message: "Read preferences JSON")
+        }
+        legacySettings.removeValue(forKey: "showDictationBar")
+        legacy["settings"] = legacySettings
+        legacy["onboarded"] = true
+        defaults.set(try JSONSerialization.data(withJSONObject: legacy), forKey: "BlurtPreferences")
+        let migrated = SettingsStore(defaults: defaults).preferences
+        var expectedSettings = restored.settings
+        expectedSettings.showDictationBar = true
+        try expect(migrated.settings == expectedSettings && migrated.dictionary == restored.dictionary
+                   && migrated.snippets == restored.snippets && migrated.onboarded, "Load preferences from before the bar")
 
         var env = AppEnvironment.mock
         let asr = TestASR()
@@ -143,10 +182,10 @@ enum AppLogicTests {
         controller.handle(.toggleHandsFree)
         controller.handle(.released)
         try await Task.sleep(for: .milliseconds(30))
-        try expect(controller.phase == .recording, "Hands-free latch ignores release")
-        controller.handle(.toggleHandsFree)
+        try expect(controller.phase == .recording && controller.isHandsFree, "Hands-free latch ignores release")
+        controller.toggleHandsFreeFromBar()
         await controller.waitUntilIdle()
-        try expect(history.items.count == 2, "Hands-free toggle stops")
+        try expect(!controller.isHandsFree && history.items.count == 2, "Bar finishes hands-free dictation")
 
         await asr.enableStreaming()
         await inserter.failNext()
@@ -173,7 +212,8 @@ enum AppLogicTests {
         settings.preferences.settings.cleanupEnabled = false
         settings.preferences.settings.saveHistory = false
         phases.removeAll()
-        controller.handle(.toggleHandsFree)
+        controller.toggleHandsFreeFromBar()
+        try expect(controller.phase == .recording && controller.isHandsFree, "Bar starts hands-free dictation")
         await controller.waitUntilIdle()
         try expect(phases == [.recording, .transcribing, .inserting, .idle]
                    && controller.lastTranscript == "Streamed" && history.items.count == 3,

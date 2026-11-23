@@ -57,7 +57,7 @@ struct Blurt: App {
 @MainActor
 final class AppLauncher: NSObject, NSApplicationDelegate {
     var startupController: DictationController?
-    private var hud: DictationHUD?
+    private var dictationBar: DictationBar?
     var meetings: MeetingController?
     var meetingsWindow: MeetingsWindow?
     private var meetingPanels: MeetingPanels?
@@ -66,12 +66,12 @@ final class AppLauncher: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let controller = startupController else { return }
-        hud = DictationHUD(controller: controller)
-        controller.start()
         if let meetings, let meetingsWindow {
             meetingPanels = MeetingPanels(controller: meetings, window: meetingsWindow)
             meetings.observeDetector()
         }
+        dictationBar = DictationBar(controller: controller) { [weak meetingPanels] in meetingPanels?.indicatorFrame }
+        controller.start()
         if !controller.settings.preferences.onboarded { NSApp.activate() }
         startupController = nil
     }

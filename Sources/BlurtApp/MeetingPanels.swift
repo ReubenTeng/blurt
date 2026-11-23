@@ -14,6 +14,7 @@ final class MeetingPanels {
     private let prompt = makePanel(width: 355, height: 100)
     private var phaseObserver: AnyCancellable?
     private var detectionObserver: AnyCancellable?
+    var indicatorFrame: NSRect? { indicator.isVisible ? indicator.frame : nil }
 
     init(controller: MeetingController, window: MeetingsWindow) {
         indicator.contentView = MeetingPanelContent(rootView: MeetingIndicator(controller: controller, window: window))

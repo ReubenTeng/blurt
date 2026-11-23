@@ -125,6 +125,7 @@ struct PreferencesView: View {
                         Text("Unavailable").tag(Optional(uid))
                     }
                 }
+                Toggle("Show dictation bar when idle", isOn: $store.preferences.settings.showDictationBar)
                 Toggle("Play recording sounds", isOn: $store.preferences.settings.playSounds)
                 Toggle("Save dictation history", isOn: $store.preferences.settings.saveHistory)
                 Toggle("Launch at login", isOn: Binding(
